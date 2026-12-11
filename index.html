@@ -403,7 +403,24 @@
             <div style="flex:1; height:230px;"><canvas id="chart-aspects-canvas"></canvas></div>
         </div>
     </div>
-
+    
+<!-- POP-UP MODAL PERBESAR FOTO KANDIDAT -->
+    <div id="photo-modal" class="photo-modal hidden" onclick="closePhotoModal(event)">
+        <div class="photo-modal-content" onclick="event.stopPropagation()">
+            <button type="button" class="photo-modal-close" onclick="closePhotoModal()">&times;</button>
+            <img id="modal-photo-img" src="" alt="Foto Pelaksanaan Kandidat">
+            <div class="photo-modal-caption">
+                <strong id="modal-photo-title">-</strong>
+                <span id="modal-photo-meta">-</span>
+            </div>
+            <div class="photo-modal-nav">
+                <button type="button" id="btn-prev-photo" class="btn secondary small" onclick="navigatePhotoModal(-1)">&larr; Sebelumnya</button>
+                <span id="modal-photo-counter" class="muted">1 / 1</span>
+                <button type="button" id="btn-next-photo" class="btn secondary small" onclick="navigatePhotoModal(1)">Berikutnya &rarr;</button>
+            </div>
+        </div>
+    </div>
+    
     <script src="script.js"></script>
 </body>
 </html>
