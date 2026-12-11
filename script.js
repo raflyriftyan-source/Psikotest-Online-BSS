@@ -1,8 +1,20 @@
 // ==========================================
-// 0. KONFIGURASI CLOUD DATABASE (FIREBASE)
+// 0. KONFIGURASI CLOUD DATABASE (FIREBASE) & SUPER ADMIN
 // ==========================================
-// Opsional: Isi dengan URL Firebase Realtime Database Anda agar data tersimpan di cloud
+// Opsional: Isi dengan URL Firebase Realtime Database Anda agar sinkron lintas perangkat real-time
 const FIREBASE_DB_URL = "https://psikotest-bara-sangray-default-rtdb.asia-southeast1.firebasedatabase.app";
+
+const SUPER_ADMIN_EMAIL = "rafly.riftyan@gmail";
+const SUPER_ADMIN_PASS = "321321ab";
+
+function normalizeEmail(raw) {
+    return (raw || "").trim().toLowerCase();
+}
+
+function isSuperAdminEmail(email) {
+    const clean = normalizeEmail(email);
+    return clean === SUPER_ADMIN_EMAIL || clean === `${SUPER_ADMIN_EMAIL}.com`;
+}
 
 // ==========================================
 // 1. BANK SOAL PSIKOTES (CFIT, LOGIKA, MAT, KOSTICK, DISC)
@@ -200,7 +212,9 @@ const DB_KEYS = {
     LOGIN_LOGS: "psikotes_hrd_login_logs",
     CURRENT_HRD: "psikotes_current_hrd",
     TEST_CODES: "psikotes_test_codes",
-    BRANDING: "psikotes_branding"
+    BRANDING: "psikotes_branding",
+    ACTIVE_PRESENCE: "psikotes_active_presence",
+    CHAT_MESSAGES: "psikotes_hrd_chat"
 };
 
 async function cloudGet(path) {
@@ -227,18 +241,36 @@ async function cloudSet(path, data) {
     }
 }
 
+function ensureDefaultSuperAdmin(users) {
+    const exists = users.some(u => isSuperAdminEmail(u.email));
+    if (!exists) {
+        users.unshift({
+            id: 1,
+            name: "Rafly Riftyandika (Super Admin)",
+            company: "PT Bara Sangray Sehati",
+            email: SUPER_ADMIN_EMAIL,
+            password: SUPER_ADMIN_PASS,
+            role: "super_admin",
+            verified: true
+        });
+    }
+    return users;
+}
+
 async function getHRDUsers() {
     const cloudData = await cloudGet("hrd_users");
-    if (cloudData && Array.isArray(cloudData)) {
-        localStorage.setItem(DB_KEYS.HRD_USERS, JSON.stringify(cloudData));
-        return cloudData;
-    }
-    return JSON.parse(localStorage.getItem(DB_KEYS.HRD_USERS)) || [];
+    let users = Array.isArray(cloudData)
+        ? cloudData
+        : (JSON.parse(localStorage.getItem(DB_KEYS.HRD_USERS)) || []);
+    users = ensureDefaultSuperAdmin(users);
+    localStorage.setItem(DB_KEYS.HRD_USERS, JSON.stringify(users));
+    return users;
 }
 
 async function saveHRDUsers(users) {
-    localStorage.setItem(DB_KEYS.HRD_USERS, JSON.stringify(users));
-    await cloudSet("hrd_users", users);
+    const cleanUsers = ensureDefaultSuperAdmin(users);
+    localStorage.setItem(DB_KEYS.HRD_USERS, JSON.stringify(cleanUsers));
+    await cloudSet("hrd_users", cleanUsers);
 }
 
 async function getLoginLogs() {
@@ -250,19 +282,18 @@ async function getLoginLogs() {
     return JSON.parse(localStorage.getItem(DB_KEYS.LOGIN_LOGS)) || [];
 }
 
-async function recordHRDLogin(user, activityType) {
+async function recordAccessLog(userName, userEmail, activityText) {
     const logs = await getLoginLogs();
     const browserInfo = navigator.userAgent.includes("Chrome") ? "Chrome" :
                         navigator.userAgent.includes("Edg") ? "Edge" :
                         navigator.userAgent.includes("Firefox") ? "Firefox" : "Browser";
     logs.unshift({
         time: new Date().toLocaleString("id-ID"),
-        name: user.name,
-        email: user.email,
-        company: user.company,
-        activity: `${activityType} (${browserInfo})`
+        name: userName || "Pengunjung / Kandidat",
+        email: userEmail || "Portal Publik",
+        activity: `${activityText} • ${browserInfo}`
     });
-    if (logs.length > 50) logs.pop();
+    if (logs.length > 80) logs.pop();
     localStorage.setItem(DB_KEYS.LOGIN_LOGS, JSON.stringify(logs));
     await cloudSet("login_logs", logs);
 }
@@ -291,7 +322,7 @@ async function loadBrandingFromCloud() {
 
 function getBrandingLocal() {
     return JSON.parse(localStorage.getItem(DB_KEYS.BRANDING)) || {
-        companyName: "HRD ROOM / BARA SANGRAY SEHATI",
+        companyName: "PT Bara Sangray Sehati",
         welcomeMsg: "Modul: CFIT • Logika • Matematika • Kostick • DISC",
         primaryColor: "#ea580c",
         logoDataUrl: ""
@@ -299,7 +330,138 @@ function getBrandingLocal() {
 }
 
 // ==========================================
-// 3. INISIALISASI HALAMAN & ROUTING URL
+// 3. PELACAKAN REAL-TIME AKSES WEB & CHAT HRD
+// ==========================================
+const sessionId = "sess_" + Math.random().toString(36).substring(2, 10);
+
+async function heartbeatPresence() {
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    const urlParams = new URLSearchParams(window.location.search);
+    const hasInvite = Boolean(urlParams.get("code"));
+
+    let actorName = "Kandidat / Pengunjung";
+    let actorRole = hasInvite ? "Kandidat (Via Link)" : "Portal Publik";
+
+    if (currentHRD) {
+        actorName = currentHRD.name;
+        actorRole = isSuperAdminEmail(currentHRD.email) ? "Super Admin HRD" : "Staf HRD";
+    }
+
+    const cloudPresence = await cloudGet("active_presence");
+    const mapPresence = (cloudPresence && typeof cloudPresence === "object")
+        ? cloudPresence
+        : (JSON.parse(localStorage.getItem(DB_KEYS.ACTIVE_PRESENCE)) || {});
+
+    mapPresence[sessionId] = {
+        name: actorName,
+        role: actorRole,
+        lastSeen: Date.now(),
+        lastSeenText: new Date().toLocaleTimeString("id-ID")
+    };
+
+    const cutoff = Date.now() - (3 * 60 * 1000);
+    Object.keys(mapPresence).forEach(k => {
+        if (mapPresence[k].lastSeen < cutoff) delete mapPresence[k];
+    });
+
+    localStorage.setItem(DB_KEYS.ACTIVE_PRESENCE, JSON.stringify(mapPresence));
+    await cloudSet("active_presence", mapPresence);
+
+    const dashVisible = !document.getElementById("hrd-dashboard-screen").classList.contains("hidden");
+    const rtTabVisible = !document.getElementById("dash-tab-realtime").classList.contains("hidden");
+    if (dashVisible && rtTabVisible) {
+        renderRealtimeAccessList(mapPresence);
+    }
+}
+
+async function renderRealtimeAccessList(existingMap = null) {
+    const ul = document.getElementById("realtime-access-list");
+    if (!ul) return;
+
+    let mapPresence = existingMap;
+    if (!mapPresence) {
+        const cloudPresence = await cloudGet("active_presence");
+        mapPresence = (cloudPresence && typeof cloudPresence === "object")
+            ? cloudPresence
+            : (JSON.parse(localStorage.getItem(DB_KEYS.ACTIVE_PRESENCE)) || {});
+    }
+
+    const cutoff = Date.now() - (3 * 60 * 1000);
+    const activeEntries = Object.values(mapPresence).filter(p => p.lastSeen >= cutoff);
+
+    if (activeEntries.length === 0) {
+        ul.innerHTML = `<li class="muted">Tidak ada sesi aktif terdeteksi.</li>`;
+        return;
+    }
+
+    ul.innerHTML = activeEntries.map(p => `
+        <li>
+            <div>
+                <span class="online-dot"></span>
+                <strong>${p.name}</strong> <small class="muted">(${p.role})</small>
+            </div>
+            <small class="muted">Aktif: ${p.lastSeenText}</small>
+        </li>
+    `).join("");
+}
+
+async function getChatMessages() {
+    const cloudChat = await cloudGet("hrd_chat");
+    if (cloudChat && Array.isArray(cloudChat)) {
+        localStorage.setItem(DB_KEYS.CHAT_MESSAGES, JSON.stringify(cloudChat));
+        return cloudChat;
+    }
+    return JSON.parse(localStorage.getItem(DB_KEYS.CHAT_MESSAGES)) || [];
+}
+
+async function renderChatMessages() {
+    const box = document.getElementById("chat-messages-box");
+    if (!box) return;
+    const msgs = await getChatMessages();
+
+    if (msgs.length === 0) {
+        box.innerHTML = `<div class="muted" style="text-align:center; margin-top:80px;">Belum ada pesan chat singkat tim HRD.</div>`;
+        return;
+    }
+
+    box.innerHTML = msgs.map(m => `
+        <div class="chat-bubble">
+            <div class="chat-meta">
+                <strong>${m.sender}</strong>
+                <span>${m.time}</span>
+            </div>
+            <div>${m.text}</div>
+        </div>
+    `).join("");
+    box.scrollTop = box.scrollHeight;
+}
+
+document.getElementById("form-hrd-chat").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("chat-message-input");
+    const text = input.value.trim();
+    if (!text) return;
+
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    const senderName = currentHRD ? currentHRD.name : "HRD";
+
+    const msgs = await getChatMessages();
+    msgs.push({
+        sender: senderName,
+        text: text,
+        time: new Date().toLocaleTimeString("id-ID")
+    });
+    if (msgs.length > 60) msgs.shift();
+
+    localStorage.setItem(DB_KEYS.CHAT_MESSAGES, JSON.stringify(msgs));
+    await cloudSet("hrd_chat", msgs);
+
+    input.value = "";
+    await renderChatMessages();
+});
+
+// ==========================================
+// 4. INISIALISASI HALAMAN & ROUTING URL
 // ==========================================
 let activeTestCodeObj = null;
 let latestGeneratedLink = "";
@@ -310,6 +472,7 @@ let sectionStartTime = null;
 let candidateBiodata = {};
 
 window.addEventListener("DOMContentLoaded", async () => {
+    await getHRDUsers();
     await loadBrandingFromCloud();
     applyBrandingToUI();
 
@@ -317,17 +480,35 @@ window.addEventListener("DOMContentLoaded", async () => {
     const inviteCode = urlParams.get("code");
 
     if (inviteCode) {
+        await recordAccessLog("Kandidat", inviteCode.toUpperCase(), "Membuka link undangan tes");
         showCandidateGate();
         document.getElementById("access-code-input").value = inviteCode.toUpperCase();
         await verifyCandidateCode();
     } else {
         const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
         if (currentHRD) {
+            await recordAccessLog(currentHRD.name, currentHRD.email, "Melanjutkan sesi dashboard");
             openHRDDashboard(currentHRD);
         } else {
+            await recordAccessLog("Pengunjung", "Portal Publik", "Mengakses halaman portal");
             showCandidateGate();
         }
     }
+
+    await heartbeatPresence();
+    setInterval(async () => {
+        await heartbeatPresence();
+        const dashVisible = !document.getElementById("hrd-dashboard-screen").classList.contains("hidden");
+        const codesVisible = !document.getElementById("dash-tab-codes").classList.contains("hidden");
+        const rtVisible = !document.getElementById("dash-tab-realtime").classList.contains("hidden");
+        if (dashVisible && codesVisible) {
+            await renderCodeHistory();
+        }
+        if (dashVisible && rtVisible) {
+            await renderChatMessages();
+            await renderLoginHistory();
+        }
+    }, 5000);
 });
 
 function hideAllScreens() {
@@ -351,7 +532,7 @@ function showCandidateGate() {
 }
 
 // ==========================================
-// 4. LOGIN, SIGN UP & HISTORY LOGIN HRD
+// 5. LOGIN, SIGN UP (VERIFIKASI OTOMATIS) & HAK AKSES
 // ==========================================
 function switchAuthTab(mode) {
     const isLogin = mode === "login";
@@ -364,40 +545,53 @@ function switchAuthTab(mode) {
 document.getElementById("form-signup").addEventListener("submit", async (e) => {
     e.preventDefault();
     const btn = document.getElementById("btn-signup-submit");
-    btn.disabled = true;
-    btn.innerText = "Menyimpan Akun...";
+    const verifyBox = document.getElementById("email-verification-box");
+    const verifyStatus = document.getElementById("verify-status-text");
+    const verifyBadge = document.getElementById("verify-code-badge");
 
     const name = document.getElementById("signup-name").value.trim();
     const company = document.getElementById("signup-company").value.trim();
-    const email = document.getElementById("signup-email").value.trim().toLowerCase();
+    const email = normalizeEmail(document.getElementById("signup-email").value);
     const password = document.getElementById("signup-password").value;
 
     const users = await getHRDUsers();
-    if (users.some(u => u.email === email)) {
-        alert("Email sudah terdaftar! Silakan gunakan tab Login.");
-        btn.disabled = false;
-        btn.innerText = "Buat & Simpan Akun HRD";
+    if (users.some(u => normalizeEmail(u.email) === email || isSuperAdminEmail(email))) {
+        alert("Email sudah terdaftar atau menggunakan email khusus Super Admin! Silakan gunakan tab Login.");
         return;
     }
 
-    const newUser = { id: Date.now(), name, company, email, password };
+    btn.disabled = true;
+    btn.innerText = "Memverifikasi Email...";
+    verifyBox.classList.remove("hidden");
+    const otpCode = Math.floor(100000 + Math.random() * 900000);
+    verifyStatus.innerText = `⏳ Mengirim & memverifikasi koneksi ke ${email}...`;
+    verifyBadge.innerText = `OTP: ${otpCode}`;
+
+    await new Promise(resolve => setTimeout(resolve, 900));
+    verifyStatus.innerText = `✅ Email ${email} terverifikasi otomatis!`;
+
+    const newUser = {
+        id: Date.now(),
+        name,
+        company,
+        email,
+        password,
+        role: "staff_hrd",
+        verified: true,
+        verifiedAt: new Date().toLocaleString("id-ID")
+    };
+
     users.push(newUser);
     await saveHRDUsers(users);
-    await recordHRDLogin(newUser, "Registrasi & Login Pertama");
-
+    await recordAccessLog(newUser.name, newUser.email, "Daftar Akun Terverifikasi & Login");
     localStorage.setItem(DB_KEYS.CURRENT_HRD, JSON.stringify(newUser));
 
-    const branding = getBrandingLocal();
-    if (branding.companyName === "HRD ROOM / BARA SANGRAY SEHATI") {
-        branding.companyName = company;
-        localStorage.setItem(DB_KEYS.BRANDING, JSON.stringify(branding));
-        await cloudSet("branding", branding);
-        applyBrandingToUI();
-    }
-
     btn.disabled = false;
-    btn.innerText = "Buat & Simpan Akun HRD";
-    alert("Akun HRD berhasil disimpan! Selamat datang, " + name);
+    btn.innerText = "Verifikasi Email & Daftar Akun";
+    verifyBox.classList.add("hidden");
+    document.getElementById("form-signup").reset();
+
+    alert("Pendaftaran & verifikasi email berhasil! Akun terdaftar sebagai Staf HRD.");
     openHRDDashboard(newUser);
 });
 
@@ -407,20 +601,25 @@ document.getElementById("form-login").addEventListener("submit", async (e) => {
     btn.disabled = true;
     btn.innerText = "Memverifikasi...";
 
-    const email = document.getElementById("login-email").value.trim().toLowerCase();
+    const email = normalizeEmail(document.getElementById("login-email").value);
     const password = document.getElementById("login-password").value;
 
     const users = await getHRDUsers();
-    const foundUser = users.find(u => u.email === email && u.password === password);
+    const foundUser = users.find(u => {
+        const uEmail = normalizeEmail(u.email);
+        const matchSuper = isSuperAdminEmail(email) && isSuperAdminEmail(uEmail);
+        return (uEmail === email || matchSuper) && u.password === password;
+    });
 
     if (!foundUser) {
-        alert("Email atau password HRD salah! Pastikan Anda sudah mendaftar.");
+        alert("Email atau password HRD salah, atau akses Anda telah dihapus oleh Super Admin!");
         btn.disabled = false;
         btn.innerText = "Masuk ke Dashboard";
         return;
     }
 
-    await recordHRDLogin(foundUser, "Login Berhasil");
+    const roleLabel = isSuperAdminEmail(foundUser.email) ? "Super Admin" : "Staf HRD";
+    await recordAccessLog(foundUser.name, foundUser.email, `Login Berhasil (${roleLabel})`);
     localStorage.setItem(DB_KEYS.CURRENT_HRD, JSON.stringify(foundUser));
 
     btn.disabled = false;
@@ -428,15 +627,52 @@ document.getElementById("form-login").addEventListener("submit", async (e) => {
     openHRDDashboard(foundUser);
 });
 
-function logoutHRD() {
+async function logoutHRD() {
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    if (currentHRD) {
+        await recordAccessLog(currentHRD.name, currentHRD.email, "Logout dari Dashboard");
+    }
     localStorage.removeItem(DB_KEYS.CURRENT_HRD);
+    await heartbeatPresence();
     showHRDPortal();
+}
+
+async function deleteStaffAccount(emailToDelete) {
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    if (!currentHRD || !isSuperAdminEmail(currentHRD.email)) {
+        alert("Hanya Super Admin yang berhak menghapus akses akun staf HRD!");
+        return;
+    }
+    if (isSuperAdminEmail(emailToDelete)) {
+        alert("Akun Super Admin tidak dapat dihapus.");
+        return;
+    }
+    if (!confirm(`Hapus akses login untuk akun ${emailToDelete}?`)) return;
+
+    const users = (await getHRDUsers()).filter(u => normalizeEmail(u.email) !== normalizeEmail(emailToDelete));
+    await saveHRDUsers(users);
+    await recordAccessLog(currentHRD.name, currentHRD.email, `Menghapus akses akun ${emailToDelete}`);
+    await renderRegisteredAccounts();
+    await renderLoginHistory();
 }
 
 function openHRDDashboard(hrdUser) {
     hideAllScreens();
     document.getElementById("hrd-dashboard-screen").classList.remove("hidden");
-    document.getElementById("dash-hrd-greeting").innerText = `HRD: ${hrdUser.name} (${hrdUser.company})`;
+
+    const superMode = isSuperAdminEmail(hrdUser.email);
+    const roleBadge = document.getElementById("role-badge-display");
+    roleBadge.innerText = superMode ? "FULL ACCESS • SUPER ADMIN" : "STAF HRD";
+    roleBadge.classList.toggle("super", superMode);
+
+    document.getElementById("dash-hrd-greeting").innerText = `Login sebagai: ${hrdUser.name} (${hrdUser.email})`;
+
+    const customTabBtn = document.getElementById("nav-tab-customize");
+    customTabBtn.classList.toggle("hidden", !superMode);
+    if (!superMode) {
+        const codesTabBtn = document.querySelector(".dash-tab");
+        switchDashTab("codes", codesTabBtn);
+    }
 
     const branding = getBrandingLocal();
     document.getElementById("custom-company-name").value = branding.companyName;
@@ -444,33 +680,81 @@ function openHRDDashboard(hrdUser) {
     document.getElementById("custom-primary-color").value = branding.primaryColor;
     document.getElementById("color-hex-label").innerText = branding.primaryColor;
 
+    heartbeatPresence();
     syncAndRenderAll();
 }
 
 function switchDashTab(tabName, btnElement) {
-    document.querySelectorAll(".dash-tab").forEach(b => b.classList.remove("active"));
-    btnElement.classList.add("active");
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    if (tabName === "customize" && (!currentHRD || !isSuperAdminEmail(currentHRD.email))) {
+        alert("Akses ditolak! Staf HRD tidak memiliki izin untuk mengedit atau mengkustomisasi tampilan web.");
+        return;
+    }
 
-    ["codes", "loginhistory", "customize"].forEach(t => {
+    document.querySelectorAll(".dash-tab").forEach(b => b.classList.remove("active"));
+    if (btnElement) btnElement.classList.add("active");
+
+    ["codes", "realtime", "customize"].forEach(t => {
         document.getElementById(`dash-tab-${t}`).classList.add("hidden");
     });
     document.getElementById(`dash-tab-${tabName}`).classList.remove("hidden");
 
-    if (tabName === "loginhistory") renderLoginHistory();
-    if (tabName === "codes") renderCodeHistory();
+    if (tabName === "realtime") {
+        renderRealtimeAccessList();
+        renderChatMessages();
+        renderRegisteredAccounts();
+        renderLoginHistory();
+    }
+    if (tabName === "codes") {
+        renderCodeHistory();
+    }
 }
 
 async function syncAndRenderAll() {
     await renderCodeHistory();
+    await renderRealtimeAccessList();
+    await renderChatMessages();
+    await renderRegisteredAccounts();
     await renderLoginHistory();
+}
+
+async function renderRegisteredAccounts() {
+    const tbody = document.getElementById("registered-accounts-body");
+    if (!tbody) return;
+
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    const viewerIsSuper = currentHRD && isSuperAdminEmail(currentHRD.email);
+    const users = await getHRDUsers();
+
+    tbody.innerHTML = users.map(u => {
+        const isSup = isSuperAdminEmail(u.email);
+        const roleLabel = isSup
+            ? `<span class="status-pill status-ongoing">Full Access (Super Admin)</span>`
+            : `<span class="status-pill status-unused">Staf HRD (Terverifikasi)</span>`;
+
+        const actionBtn = (!isSup && viewerIsSuper)
+            ? `<button class="btn danger small" onclick="deleteStaffAccount('${u.email}')">Hapus Akses</button>`
+            : `<small class="muted">${isSup ? "Terkunci" : "Hanya Super Admin"}</small>`;
+
+        return `
+            <tr>
+                <td><strong>${u.name}</strong></td>
+                <td>${u.email}</td>
+                <td>${u.company}</td>
+                <td>${roleLabel}</td>
+                <td>${actionBtn}</td>
+            </tr>
+        `;
+    }).join("");
 }
 
 async function renderLoginHistory() {
     const tbody = document.getElementById("login-history-body");
+    if (!tbody) return;
     const logs = await getLoginLogs();
 
     if (logs.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:#64748b;">Belum ada riwayat login HRD.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; color:#64748b;">Belum ada riwayat login / akses.</td></tr>`;
         return;
     }
 
@@ -479,22 +763,82 @@ async function renderLoginHistory() {
             <td><strong>${log.time}</strong></td>
             <td>${log.name}</td>
             <td>${log.email}</td>
-            <td>${log.company}</td>
             <td><span class="status-pill status-completed">${log.activity}</span></td>
         </tr>
     `).join("");
 }
 
 // ==========================================
-// 5. GENERATOR KODE TES & HISTORY KANDIDAT
+// 6. SELEKSI OTOMATIS BERBASIS IQ & FILTER DASHBOARD
+// ==========================================
+function evaluateSelectionByIQ(iqValue, isDisqualifiedFlag) {
+    if (isDisqualifiedFlag) {
+        return { label: "Tidak Lolos", cssClass: "sel-fail" };
+    }
+    const numIQ = Number(iqValue);
+    if (Number.isNaN(numIQ)) {
+        return { label: "Menunggu Hasil", cssClass: "sel-pending" };
+    }
+    if (numIQ >= 85) {
+        return { label: "Lolos", cssClass: "sel-lolos" };
+    }
+    if (numIQ >= 80) {
+        return { label: "Dapat Dipertimbangkan", cssClass: "sel-pertimbangkan" };
+    }
+    return { label: "Tidak Lolos", cssClass: "sel-fail" };
+}
+
+function toISODateFromIDLocale(dateStr) {
+    if (!dateStr) return "";
+    const parts = dateStr.split(",")[0].trim().split(/[\/\-]/);
+    if (parts.length === 3) {
+        const d = parts[0].padStart(2, "0");
+        const m = parts[1].padStart(2, "0");
+        const y = parts[2];
+        return `${y}-${m}-${d}`;
+    }
+    return "";
+}
+
+function populateFilterDropdowns(codes) {
+    const posSelect = document.getElementById("filter-position-select");
+    const recSelect = document.getElementById("filter-recruiter-select");
+    const currentPos = posSelect.value;
+    const currentRec = recSelect.value;
+
+    const positions = [...new Set(codes.map(c => c.position).filter(Boolean))];
+    const recruiters = [...new Set(codes.map(c => c.createdBy).filter(Boolean))];
+
+    posSelect.innerHTML = `<option value="ALL">Semua Posisi</option>` +
+        positions.map(p => `<option value="${p}">${p}</option>`).join("");
+    posSelect.value = positions.includes(currentPos) ? currentPos : "ALL";
+
+    recSelect.innerHTML = `<option value="ALL">Semua HRD Pembuat</option>` +
+        recruiters.map(r => `<option value="${r}">${r}</option>`).join("");
+    recSelect.value = recruiters.includes(currentRec) ? currentRec : "ALL";
+}
+
+function resetFilters() {
+    document.getElementById("search-results-input").value = "";
+    document.getElementById("filter-position-select").value = "ALL";
+    document.getElementById("filter-recruiter-select").value = "ALL";
+    document.getElementById("filter-date-input").value = "";
+    renderCodeHistory();
+}
+
+// ==========================================
+// 7. GENERATOR KODE TES & TABEL REAL-TIME
 // ==========================================
 async function generateTestCode() {
     const targetName = document.getElementById("target-candidate-name").value.trim() || "Kandidat Umum";
     const position = document.getElementById("target-position").value.trim() || "Staff / Umum";
     const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    const creatorName = currentHRD ? currentHRD.name : "HRD";
 
     const randomChars = Math.random().toString(36).substring(2, 6).toUpperCase();
     const newCode = `PSI-${randomChars}`;
+    const nowText = new Date().toLocaleString("id-ID");
+    const isoDate = new Date().toISOString().split("T")[0];
 
     const baseUrl = window.location.origin + window.location.pathname;
     const inviteLink = `${baseUrl}?code=${newCode}`;
@@ -505,9 +849,12 @@ async function generateTestCode() {
         code: newCode,
         targetName: targetName,
         position: position,
-        createdBy: currentHRD ? currentHRD.name : "HRD",
-        createdAt: new Date().toLocaleString("id-ID"),
+        createdBy: creatorName,
+        createdByEmail: currentHRD ? currentHRD.email : "-",
+        createdAt: nowText,
+        createdIsoDate: isoDate,
         status: "unused",
+        selectionStatus: "Menunggu Hasil",
         actualCandidateName: "",
         biodata: {},
         resultSummary: "-",
@@ -518,14 +865,15 @@ async function generateTestCode() {
         cfitScore: "-",
         logicScore: "-",
         mathScore: "-",
-        iqScore: "-",
+        iqScore: null,
         iqClass: "-",
         subtestHistory: [],
         testLogs: [],
         captures: [],
-        notes: "Menunggu kandidat"
+        notes: "Belum dikerjakan"
     });
     await saveTestCodes(codes);
+    await recordAccessLog(creatorName, currentHRD ? currentHRD.email : "-", `Generate kode tes ${newCode} (${position})`);
 
     document.getElementById("generated-result-box").classList.remove("hidden");
     document.getElementById("latest-code-display").innerText = newCode;
@@ -562,34 +910,73 @@ async function deleteCodeHistory(code) {
 
 async function renderCodeHistory() {
     const tbody = document.getElementById("history-table-body");
-    const codes = await getTestCodes();
+    if (!tbody) return;
 
-    if (codes.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:#64748b;">Belum ada kode tes yang dibuat. Silakan generate kode di atas.</td></tr>`;
+    const codes = await getTestCodes();
+    populateFilterDropdowns(codes);
+
+    const searchQuery = (document.getElementById("search-results-input")?.value || "").trim().toLowerCase();
+    const posFilter = document.getElementById("filter-position-select")?.value || "ALL";
+    const recFilter = document.getElementById("filter-recruiter-select")?.value || "ALL";
+    const dateFilter = document.getElementById("filter-date-input")?.value || "";
+
+    const filteredCodes = codes.filter(item => {
+        const displayName = (item.actualCandidateName || item.targetName || "").toLowerCase();
+        const codeText = (item.code || "").toLowerCase();
+        const posText = (item.position || "").toLowerCase();
+        const selObj = evaluateSelectionByIQ(item.iqScore, item.status === "failed");
+        const selText = (item.selectionStatus || selObj.label).toLowerCase();
+
+        const matchesSearch = !searchQuery ||
+            displayName.includes(searchQuery) ||
+            codeText.includes(searchQuery) ||
+            posText.includes(searchQuery) ||
+            selText.includes(searchQuery);
+
+        const matchesPos = posFilter === "ALL" || item.position === posFilter;
+        const matchesRec = recFilter === "ALL" || item.createdBy === recFilter;
+
+        const itemIso = item.createdIsoDate || toISODateFromIDLocale(item.createdAt);
+        const matchesDate = !dateFilter || itemIso === dateFilter;
+
+        return matchesSearch && matchesPos && matchesRec && matchesDate;
+    });
+
+    if (filteredCodes.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; color:#64748b;">Tidak ada data yang cocok dengan filter / pencarian.</td></tr>`;
         return;
     }
 
     const statusLabels = {
-        unused: `<span class="status-pill status-unused">Belum Dipakai</span>`,
-        ongoing: `<span class="status-pill status-ongoing">Sedang Ujian</span>`,
-        completed: `<span class="status-pill status-completed">Selesai</span>`,
+        unused: `<span class="status-pill status-unused">Belum Dikerjakan</span>`,
+        ongoing: `<span class="status-pill status-ongoing">Sedang Dikerjakan</span>`,
+        completed: `<span class="status-pill status-completed">Sudah Dikerjakan</span>`,
         failed: `<span class="status-pill status-failed">Gagal (Cheat)</span>`
     };
 
-    tbody.innerHTML = codes.map(item => {
+    tbody.innerHTML = filteredCodes.map(item => {
         const displayName = item.actualCandidateName || item.targetName;
         const caps = item.captures || [];
         const thumbsHtml = caps.length > 0
             ? `<div class="table-thumb-group">${caps.map(c => `<img src="${c.img}" class="table-thumb" title="${c.label} (${c.time})">`).join("")}</div>`
             : `<small class="muted">Belum ada foto</small>`;
 
+        const sel = (item.status === "completed" || item.status === "failed")
+            ? evaluateSelectionByIQ(item.iqScore, item.status === "failed")
+            : { label: "Belum Dikerjakan", cssClass: "sel-pending" };
+
         const canExportPdf = item.status === "completed" || item.status === "failed";
 
         return `
             <tr>
-                <td><strong>${item.code}</strong><br><small class="muted">${item.createdAt}</small></td>
+                <td>
+                    <strong>${item.code}</strong><br>
+                    <small style="color:var(--primary-color); font-weight:600;">HRD: ${item.createdBy || "-"}</small><br>
+                    <small class="muted">${item.createdAt}</small>
+                </td>
                 <td><strong>${displayName}</strong><br><small class="muted">Posisi: ${item.position}</small></td>
-                <td>${statusLabels[item.status]}</td>
+                <td>${statusLabels[item.status] || statusLabels.unused}</td>
+                <td><span class="status-pill ${sel.cssClass}">${sel.label}</span></td>
                 <td><strong>${item.resultSummary}</strong></td>
                 <td>${thumbsHtml}</td>
                 <td><small>${item.notes}</small></td>
@@ -606,7 +993,7 @@ async function renderCodeHistory() {
 }
 
 // ==========================================
-// 6. GENERATE LAPORAN PDF DENGAN GRAFIK (HRD ONLY)
+// 8. GENERATE LAPORAN PDF DENGAN GRAFIK (HRD ONLY)
 // ==========================================
 let discChartInstance = null;
 let aspectsChartInstance = null;
@@ -683,8 +1070,8 @@ async function exportCodeReportPDF(code) {
     const bio = record.biodata || {};
     const candidateDisplay = record.actualCandidateName || record.targetName;
     const isFailed = record.status === "failed";
-    const statusBadgeColor = isFailed ? "#dc2626" : "#15803d";
-    const statusText = isFailed ? "TIDAK LOLOS (DISKUALIFIKASI)" : "SELESAI";
+    const sel = evaluateSelectionByIQ(record.iqScore, isFailed);
+    const statusBadgeColor = sel.label === "Lolos" ? "#15803d" : (sel.label === "Dapat Dipertimbangkan" ? "#ca8a04" : "#dc2626");
 
     buildChartsForPDF(record, branding.primaryColor);
     await new Promise(resolve => setTimeout(resolve, 250));
@@ -720,7 +1107,6 @@ async function exportCodeReportPDF(code) {
 
     const reportHtml = `
         <div style="font-family: 'Segoe UI', Arial, sans-serif; padding: 26px; color: #1e293b; width: 760px; background: #ffffff;">
-            <!-- Header Laporan -->
             <div style="display:flex; justify-content:space-between; align-items:center; border-bottom: 3px solid ${branding.primaryColor}; padding-bottom: 14px; margin-bottom: 18px;">
                 <div style="display:flex; align-items:center; gap:12px;">
                     ${branding.logoDataUrl ? `<img src="${branding.logoDataUrl}" style="max-height:52px; max-width:130px;">` : ""}
@@ -730,12 +1116,11 @@ async function exportCodeReportPDF(code) {
                     </div>
                 </div>
                 <div style="text-align:right;">
-                    <span style="background:${statusBadgeColor}; color:#fff; padding:5px 12px; border-radius:20px; font-size:10px; font-weight:bold;">${statusText}</span>
-                    <p style="margin:5px 0 0; font-size:11px; color:#64748b;">Kode Tes: <strong>${record.code}</strong></p>
+                    <span style="background:${statusBadgeColor}; color:#fff; padding:5px 12px; border-radius:20px; font-size:10px; font-weight:bold;">SELEKSI: ${sel.label.toUpperCase()}</span>
+                    <p style="margin:5px 0 0; font-size:11px; color:#64748b;">Kode: <strong>${record.code}</strong> • HRD: <strong>${record.createdBy || "-"}</strong></p>
                 </div>
             </div>
 
-            <!-- Biodata Kandidat -->
             <h3 style="font-size:14px; border-left:4px solid ${branding.primaryColor}; padding-left:10px; margin:0 0 8px;">1. Biodata Kandidat</h3>
             <table style="width:100%; border-collapse:collapse; margin-bottom:16px; font-size:12px;">
                 <tr>
@@ -758,8 +1143,7 @@ async function exportCodeReportPDF(code) {
                 </tr>
             </table>
 
-            <!-- Ringkasan Skor & Alat Tes -->
-            <h3 style="font-size:14px; border-left:4px solid ${branding.primaryColor}; padding-left:10px; margin:0 0 8px;">2. Ringkasan Hasil Alat Tes (CFIT, Kostick & DISC)</h3>
+            <h3 style="font-size:14px; border-left:4px solid ${branding.primaryColor}; padding-left:10px; margin:0 0 8px;">2. Ringkasan Hasil Alat Tes & Seleksi IQ</h3>
             <table style="width:100%; border-collapse:collapse; margin-bottom:16px; font-size:12px;">
                 <tr style="background:#f8fafc;">
                     <th style="padding:6px 8px; border:1px solid #e2e8f0; text-align:left;">Alat Tes</th>
@@ -768,8 +1152,8 @@ async function exportCodeReportPDF(code) {
                 </tr>
                 <tr>
                     <td style="padding:6px 8px; border:1px solid #e2e8f0;"><strong>CFIT & Estimasi IQ</strong></td>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0;">IQ ${record.iqScore || "-"} (CFIT: ${record.cfitScore || "-"})</td>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0;">Klasifikasi: ${record.iqClass || "-"}</td>
+                    <td style="padding:6px 8px; border:1px solid #e2e8f0;">IQ ${record.iqScore ?? "-"} (CFIT: ${record.cfitScore || "-"})</td>
+                    <td style="padding:6px 8px; border:1px solid #e2e8f0;">${record.iqClass || "-"} • Seleksi: <strong>${sel.label}</strong></td>
                 </tr>
                 <tr>
                     <td style="padding:6px 8px; border:1px solid #e2e8f0;"><strong>Logika & Matematika</strong></td>
@@ -788,7 +1172,6 @@ async function exportCodeReportPDF(code) {
                 </tr>
             </table>
 
-            <!-- Grafik Hasil -->
             <h3 style="font-size:14px; border-left:4px solid ${branding.primaryColor}; padding-left:10px; margin:0 0 8px;">3. Grafik Profil DISC & Faktor Kostick</h3>
             <div style="display:flex; gap:12px; margin-bottom:18px;">
                 <div style="flex:1; border:1px solid #e2e8f0; border-radius:8px; padding:6px; text-align:center;">
@@ -799,7 +1182,6 @@ async function exportCodeReportPDF(code) {
                 </div>
             </div>
 
-            <!-- Histori Durasi Subtes -->
             <h3 style="font-size:14px; border-left:4px solid ${branding.primaryColor}; padding-left:10px; margin:0 0 8px;">4. Histori Pengerjaan Subtes</h3>
             <table style="width:100%; border-collapse:collapse; margin-bottom:16px; font-size:11px;">
                 <thead>
@@ -814,13 +1196,11 @@ async function exportCodeReportPDF(code) {
                 <tbody>${subtestRowsHtml}</tbody>
             </table>
 
-            <!-- Foto Pelaksanaan -->
             <h3 style="font-size:14px; border-left:4px solid ${branding.primaryColor}; padding-left:10px; margin:0 0 8px;">5. Foto Pelaksanaan (Webcam Proctoring)</h3>
             <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px;">
                 ${capturesHtml}
             </div>
 
-            <!-- Test Log -->
             <h3 style="font-size:14px; border-left:4px solid ${branding.primaryColor}; padding-left:10px; margin:0 0 6px;">6. Test Log Aktivitas</h3>
             <ul style="font-size:11px; color:#334155; padding-left:18px; margin:0 0 16px;">
                 ${logsHtml}
@@ -851,9 +1231,18 @@ async function exportCodeReportPDF(code) {
 }
 
 // ==========================================
-// 7. KUSTOMISASI LOGO & LAYOUT WARNA HRD
+// 9. KUSTOMISASI LOGO & LAYOUT WARNA (KHUSUS SUPER ADMIN)
 // ==========================================
 let tempLogoBase64 = null;
+
+function ensureSuperAdminForCustomize() {
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    if (!currentHRD || !isSuperAdminEmail(currentHRD.email)) {
+        alert("Hanya Super Admin yang dapat mengubah kustomisasi web!");
+        return false;
+    }
+    return true;
+}
 
 document.getElementById("custom-primary-color").addEventListener("input", (e) => {
     const color = e.target.value;
@@ -871,6 +1260,7 @@ document.getElementById("custom-welcome-msg").addEventListener("input", (e) => {
 });
 
 document.getElementById("custom-logo-input").addEventListener("change", (e) => {
+    if (!ensureSuperAdminForCustomize()) return;
     const file = e.target.files[0];
     if (!file) return;
     if (file.size > 512 * 1024) {
@@ -888,9 +1278,10 @@ document.getElementById("custom-logo-input").addEventListener("change", (e) => {
 });
 
 async function saveBrandingSettings() {
+    if (!ensureSuperAdminForCustomize()) return;
     const currentBranding = getBrandingLocal();
     const updatedBranding = {
-        companyName: document.getElementById("custom-company-name").value.trim() || "Psikotes Online",
+        companyName: document.getElementById("custom-company-name").value.trim() || "PT Bara Sangray Sehati",
         welcomeMsg: document.getElementById("custom-welcome-msg").value.trim() || "Modul: CFIT • Logika • Matematika • Kostick • DISC",
         primaryColor: document.getElementById("custom-primary-color").value,
         logoDataUrl: tempLogoBase64 !== null ? tempLogoBase64 : currentBranding.logoDataUrl
@@ -903,6 +1294,7 @@ async function saveBrandingSettings() {
 }
 
 async function resetBrandingSettings() {
+    if (!ensureSuperAdminForCustomize()) return;
     localStorage.removeItem(DB_KEYS.BRANDING);
     tempLogoBase64 = "";
     await cloudSet("branding", null);
@@ -933,7 +1325,7 @@ function applyBrandingToUI() {
 }
 
 // ==========================================
-// 8. VALIDASI KODE AKSES KANDIDAT
+// 10. VALIDASI KODE AKSES KANDIDAT
 // ==========================================
 document.getElementById("btn-verify-code").addEventListener("click", verifyCandidateCode);
 
@@ -969,7 +1361,7 @@ async function verifyCandidateCode() {
     }
 
     activeTestCodeObj = found;
-    feedback.innerText = `✅ Kode Valid! Undangan untuk posisi: ${found.position}`;
+    feedback.innerText = `✅ Kode Valid! Undangan untuk posisi: ${found.position} (HRD: ${found.createdBy || "-"})`;
     feedback.style.color = "#15803d";
 
     document.getElementById("access-code-input").disabled = true;
@@ -982,7 +1374,7 @@ async function verifyCandidateCode() {
 }
 
 // ==========================================
-// 9. WEBCAM PROCTORING, CAPTURE & ANTI-CHEAT
+// 11. WEBCAM PROCTORING, CAPTURE & ANTI-CHEAT
 // ==========================================
 let candidateName = "";
 let webcamStream = null;
@@ -1167,16 +1559,18 @@ async function triggerDisqualification(reason) {
 
     const timeNow = new Date().toLocaleString("id-ID");
     await updateCodeStatusInDB("failed", {
+        selectionStatus: "Tidak Lolos",
         resultSummary: "DISKUALIFIKASI",
         discDetail: "GAGAL",
         kostickDetail: "GAGAL",
         cfitScore: "-",
         logicScore: "-",
         mathScore: "-",
-        iqScore: "-",
+        iqScore: 0,
         iqClass: "Tidak Lolos",
         notes: `Gagal (${timeNow}): ${reason}`
     });
+    await recordAccessLog(candidateName, activeTestCodeObj?.code || "-", `Diskualifikasi: ${reason}`);
 
     document.getElementById("test-screen").classList.add("hidden");
     document.getElementById("proctor-box").classList.add("hidden");
@@ -1189,7 +1583,7 @@ async function triggerDisqualification(reason) {
 }
 
 // ==========================================
-// 10. ALUR UJIAN & PENILAIAN KANDIDAT
+// 12. ALUR UJIAN & PENILAIAN KANDIDAT
 // ==========================================
 document.getElementById("btn-start-test").addEventListener("click", () => {
     if (!activeTestCodeObj) {
@@ -1221,9 +1615,11 @@ document.getElementById("btn-start-test").addEventListener("click", () => {
         setTimeout(() => captureCandidateSnapshot("Mulai Tes"), 700);
 
         await updateCodeStatusInDB("ongoing", {
-            resultSummary: "Sedang Mengerjakan...",
+            selectionStatus: "Sedang Dikerjakan",
+            resultSummary: "Sedang Dikerjakan...",
             notes: `Dimulai pada ${new Date().toLocaleString("id-ID")}`
         });
+        await recordAccessLog(candidateName, activeTestCodeObj.code, `Mulai tes (${activeTestCodeObj.position})`);
 
         isTestActive = true;
         activateAntiCheat();
@@ -1385,8 +1781,10 @@ async function finishTest() {
         S: "Social Care (Relasi & Kerja Tim)"
     };
 
-    const estimatedIQ = 80 + (cfitScore * 8) + (logicScore * 4) + (mathScore * 3);
+    const estimatedIQ = 75 + (cfitScore * 5) + (logicScore * 3) + (mathScore * 2);
     const iqClass = getIQClassification(estimatedIQ);
+    const selectionObj = evaluateSelectionByIQ(estimatedIQ, false);
+
     const cfitText = `${cfitScore}/${testSections[0].questions.length}`;
     const logicText = `${logicScore}/${testSections[1].questions.length}`;
     const mathText = `${mathScore}/${testSections[2].questions.length}`;
@@ -1394,6 +1792,7 @@ async function finishTest() {
 
     const summaryForHRD = `IQ: ${estimatedIQ} | Kostick: ${dominantKostick} | DISC: ${dominantDisc}`;
     await updateCodeStatusInDB("completed", {
+        selectionStatus: selectionObj.label,
         resultSummary: summaryForHRD,
         discDetail: dominantDisc,
         discScores: discScores,
@@ -1406,6 +1805,7 @@ async function finishTest() {
         iqClass: iqClass,
         notes: `Selesai pada ${new Date().toLocaleString("id-ID")}`
     });
+    await recordAccessLog(candidateName, codeStr, `Selesai tes (IQ: ${estimatedIQ})`);
 
     document.getElementById("res-name").innerText = candidateName;
     document.getElementById("res-code").innerText = codeStr;

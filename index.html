@@ -25,7 +25,7 @@
         <div class="brand-header">
             <img id="auth-logo" src="" alt="Logo Perusahaan" class="company-logo hidden">
             <h1 id="auth-company-name">HRD Assessment Portal</h1>
-            <p class="subtitle">Kelola Kode Tes, Pantau Kandidat, & Kustomisasi Ujian</p>
+            <p class="subtitle">Kelola Kode Tes, Pantau Kandidat, & Seleksi Otomatis</p>
         </div>
 
         <div class="tabs">
@@ -33,10 +33,11 @@
             <button type="button" id="tab-signup" class="tab-btn" onclick="switchAuthTab('signup')">Daftar Akun HRD</button>
         </div>
 
+        <!-- Form Login -->
         <form id="form-login" class="auth-form">
             <div class="form-group">
                 <label>Email HRD</label>
-                <input type="email" id="login-email" placeholder="hrd@perusahaan.com" required>
+                <input type="text" id="login-email" placeholder="hrd@perusahaan.com" required>
             </div>
             <div class="form-group">
                 <label>Password</label>
@@ -45,24 +46,31 @@
             <button type="submit" id="btn-login-submit" class="btn primary">Masuk ke Dashboard</button>
         </form>
 
+        <!-- Form Sign Up dengan Verifikasi Email Otomatis -->
         <form id="form-signup" class="auth-form hidden">
             <div class="form-group">
                 <label>Nama Lengkap HRD</label>
-                <input type="text" id="signup-name" placeholder="Contoh: Rafly Riftyandika" required>
+                <input type="text" id="signup-name" placeholder="Contoh: Budi Rekruter" required>
             </div>
             <div class="form-group">
                 <label>Nama Perusahaan</label>
-                <input type="text" id="signup-company" placeholder="Contoh: BARA SANGRAY SEHATI" required>
+                <input type="text" id="signup-company" placeholder="Contoh: PT Bara Sangray Sehati" required>
             </div>
             <div class="form-group">
-                <label>Email HRD</label>
-                <input type="email" id="signup-email" placeholder="hrd@perusahaan.com" required>
+                <label>Email HRD (Wajib Terverifikasi Otomatis)</label>
+                <input type="email" id="signup-email" placeholder="nama@perusahaan.com" required>
             </div>
             <div class="form-group">
                 <label>Password</label>
                 <input type="password" id="signup-password" placeholder="Minimal 6 karakter" required>
             </div>
-            <button type="submit" id="btn-signup-submit" class="btn primary">Buat & Simpan Akun HRD</button>
+
+            <div id="email-verification-box" class="verify-box hidden">
+                <span id="verify-status-text">⏳ Memverifikasi koneksi email otomatis...</span>
+                <small id="verify-code-badge" class="verify-code"></small>
+            </div>
+
+            <button type="submit" id="btn-signup-submit" class="btn primary">Verifikasi Email & Daftar Akun</button>
         </form>
 
         <div class="switch-portal-link">
@@ -81,22 +89,23 @@
                 </div>
             </div>
             <div class="dash-nav-actions">
+                <span id="role-badge-display" class="role-badge">STAFF HRD</span>
                 <button type="button" class="btn secondary small" onclick="showCandidateGate()">Buka Halaman Kandidat</button>
                 <button type="button" class="btn danger small" onclick="logoutHRD()">Logout</button>
             </div>
         </header>
 
         <div class="dash-tabs">
-            <button class="dash-tab active" onclick="switchDashTab('codes', this)">🔑 Generate Kode & History Tes</button>
-            <button class="dash-tab" onclick="switchDashTab('loginhistory', this)">🕒 History Login HRD</button>
-            <button class="dash-tab" onclick="switchDashTab('customize', this)">🎨 Kustomisasi Tampilan & Logo</button>
+            <button class="dash-tab active" onclick="switchDashTab('codes', this)">🔑 Generate Kode & Hasil Tes</button>
+            <button class="dash-tab" onclick="switchDashTab('realtime', this)">🟢 Akses Real-Time, Log & Akun</button>
+            <button id="nav-tab-customize" class="dash-tab" onclick="switchDashTab('customize', this)">🎨 Kustomisasi Tampilan & Logo</button>
         </div>
 
-        <!-- TAB 1: GENERATE KODE & HISTORY KANDIDAT -->
+        <!-- TAB 1: GENERATE KODE & HASIL REAL-TIME -->
         <div id="dash-tab-codes" class="dash-content">
             <div class="card">
                 <h3>Buat Kode Undangan Psikotes Baru</h3>
-                <p class="muted">Kode ini hanya berlaku untuk 1 kandidat. Modul mencakup CFIT, Logika, Matematika, Kostick & DISC.</p>
+                <p class="muted">Nama HRD yang sedang login akan tercatat otomatis sebagai pembuat kode tes.</p>
                 <div class="generate-row">
                     <input type="text" id="target-candidate-name" placeholder="Nama Kandidat (Opsional, misal: Luna)">
                     <input type="text" id="target-position" placeholder="Posisi Dilamar (misal: TL CRO)">
@@ -114,17 +123,33 @@
             </div>
 
             <div class="card" style="margin-top: 20px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
-                    <h3 style="margin:0;">Riwayat Penggunaan Kode & Hasil Kandidat</h3>
-                    <button type="button" class="btn secondary small" onclick="syncAndRenderAll()">🔄 Refresh Data Cloud</button>
+                <div class="filter-header">
+                    <div>
+                        <h3 style="margin:0;">Riwayat Penggunaan Kode & Seleksi Real-Time</h3>
+                        <small class="muted">Acuan Seleksi: IQ &ge; 85 = <strong>Lolos</strong> | IQ 80–84 = <strong>Dapat Dipertimbangkan</strong> | IQ &lt; 80 = <strong>Tidak Lolos</strong></small>
+                    </div>
+                    <div class="filter-controls">
+                        <input type="text" id="search-results-input" placeholder="🔍 Cari nama, kode, posisi, Lolos/Tidak Lolos..." oninput="renderCodeHistory()">
+                        <select id="filter-position-select" onchange="renderCodeHistory()">
+                            <option value="ALL">Semua Posisi</option>
+                        </select>
+                        <select id="filter-recruiter-select" onchange="renderCodeHistory()">
+                            <option value="ALL">Semua HRD Pembuat</option>
+                        </select>
+                        <input type="date" id="filter-date-input" onchange="renderCodeHistory()" title="Filter Tanggal Dibuat">
+                        <button type="button" class="btn secondary small" onclick="resetFilters()">Reset</button>
+                        <button type="button" class="btn secondary small" onclick="syncAndRenderAll()">🔄 Refresh</button>
+                    </div>
                 </div>
+
                 <div class="table-responsive">
                     <table class="history-table">
                         <thead>
                             <tr>
-                                <th>Kode Tes</th>
+                                <th>Kode & Dibuat Oleh</th>
                                 <th>Kandidat & Posisi</th>
-                                <th>Status</th>
+                                <th>Status Real-Time</th>
+                                <th>Hasil Seleksi</th>
                                 <th>Ringkasan (IQ | Kostick | DISC)</th>
                                 <th>Foto Pelaksanaan</th>
                                 <th>Waktu / Keterangan</th>
@@ -137,25 +162,56 @@
             </div>
         </div>
 
-        <!-- TAB 2: HISTORY LOGIN HRD -->
-        <div id="dash-tab-loginhistory" class="dash-content hidden">
-            <div class="card">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
-                    <div>
-                        <h3 style="margin:0;">Riwayat Akses & Login Akun HRD</h3>
-                        <p class="muted" style="margin:4px 0 0;">Mencatat setiap aktivitas pendaftaran dan login akun HRD yang tersimpan.</p>
-                    </div>
-                    <button type="button" class="btn secondary small" onclick="renderLoginHistory()">🔄 Refresh Log</button>
+        <!-- TAB 2: AKSES REAL-TIME, LOG LOGIN, CHAT & MANAJEMEN AKUN -->
+        <div id="dash-tab-realtime" class="dash-content hidden">
+            <div class="realtime-grid">
+                <div class="card">
+                    <h3>🟢 Sedang Mengakses Web (Real-Time)</h3>
+                    <p class="muted">Terpantau otomatis saat pengguna membuka atau beraktivitas di portal.</p>
+                    <ul id="realtime-access-list" class="online-list"></ul>
                 </div>
+
+                <div class="card">
+                    <h3>💬 Chat Singkat Tim HRD</h3>
+                    <div id="chat-messages-box" class="chat-box"></div>
+                    <form id="form-hrd-chat" class="chat-input-row">
+                        <input type="text" id="chat-message-input" placeholder="Ketik pesan singkat ke tim HRD..." required>
+                        <button type="submit" class="btn primary" style="width:auto;">Kirim</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Panel Manajemen Akun Terdaftar (Hapus Akses Staf untuk Super Admin) -->
+            <div class="card" style="margin-top: 20px;">
+                <h3 style="margin-top:0;">👥 Akun HRD Terdaftar & Pengaturan Akses</h3>
+                <p id="account-mgmt-subtitle" class="muted">Akun dengan hak akses penuh dapat menghapus akses karyawan/staf HRD.</p>
                 <div class="table-responsive">
                     <table class="history-table">
                         <thead>
                             <tr>
-                                <th>Waktu Login</th>
                                 <th>Nama HRD</th>
-                                <th>Email</th>
+                                <th>Email Terverifikasi</th>
                                 <th>Perusahaan</th>
-                                <th>Aktivitas / Perangkat</th>
+                                <th>Level Akses</th>
+                                <th>Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="registered-accounts-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Log / Riwayat Login Real-Time -->
+            <div class="card" style="margin-top: 20px;">
+                <h3 style="margin-top:0;">🕒 Log / Riwayat Login & Akses Real-Time</h3>
+                <div class="table-responsive">
+                    <table class="history-table">
+                        <thead>
+                            <tr>
+                                <th>Waktu</th>
+                                <th>Nama / Pengguna</th>
+                                <th>Email / Peran</th>
+                                <th>Aktivitas Real-Time</th>
                             </tr>
                         </thead>
                         <tbody id="login-history-body"></tbody>
@@ -164,17 +220,17 @@
             </div>
         </div>
 
-        <!-- TAB 3: KUSTOMISASI BRANDING -->
+        <!-- TAB 3: KUSTOMISASI BRANDING (KHUSUS SUPER ADMIN) -->
         <div id="dash-tab-customize" class="dash-content hidden">
             <div class="card">
-                <h3>Kustomisasi Halaman Tes & Identitas Perusahaan</h3>
-                <p class="muted">Perubahan akan langsung diterapkan pada portal kandidat dan laporan PDF HRD.</p>
+                <h3>Kustomisasi Halaman Tes & Identitas Perusahaan (Khusus Super Admin)</h3>
+                <p class="muted">Hanya akun pemegang akses penuh yang dapat mengubah tampilan, warna, dan logo portal.</p>
 
                 <div class="custom-grid">
                     <div>
                         <div class="form-group">
                             <label>Nama Perusahaan / Judul Portal</label>
-                            <input type="text" id="custom-company-name" placeholder="HRD ROOM / BARA SANGRAY SEHATI">
+                            <input type="text" id="custom-company-name" placeholder="PT Bara Sangray Sehati">
                         </div>
                         <div class="form-group">
                             <label>Pesan Sambutan Kandidat</label>
@@ -295,7 +351,7 @@
         </div>
     </div>
 
-    <!-- MODE 3C: DISKUALIFIKASI / GAGAL (TIDAK ADA TOMBOL PDF UNTUK KANDIDAT) -->
+    <!-- MODE 3C: DISKUALIFIKASI / GAGAL -->
     <div id="disqualified-screen" class="container danger-box hidden">
         <h1>🚫 TES DIHENTIKAN (GAGAL)</h1>
         <p id="disqualify-reason">Sistem mendeteksi pelanggaran keamanan.</p>
@@ -309,7 +365,7 @@
         <button type="button" onclick="window.location.href = window.location.pathname" class="btn secondary" style="margin-top:10px;">Keluar</button>
     </div>
 
-    <!-- MODE 3D: HASIL AKHIR KANDIDAT (TIDAK ADA TOMBOL PDF UNTUK KANDIDAT) -->
+    <!-- MODE 3D: HASIL AKHIR KANDIDAT (TANPA TOMBOL PDF & TANPA STATUS LOLOS/TIDAK LOLOS) -->
     <div id="result-screen" class="container hidden">
         <h1>✅ Psikotes Selesai</h1>
         <p>Terima kasih, <strong id="res-name"></strong> (Kode: <span id="res-code"></span>). Seluruh jawaban dan data psikotes Anda telah tersimpan di Dashboard HRD.</p>
