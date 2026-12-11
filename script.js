@@ -532,7 +532,7 @@ function showCandidateGate() {
 }
 
 // ==========================================
-// 5. LOGIN, SIGN UP (VERIFIKASI OTOMATIS) & HAK AKSES
+// 5. LOGIN, SIGN UP & KONFIRMASI SUPER ADMIN
 // ==========================================
 function switchAuthTab(mode) {
     const isLogin = mode === "login";
@@ -545,9 +545,6 @@ function switchAuthTab(mode) {
 document.getElementById("form-signup").addEventListener("submit", async (e) => {
     e.preventDefault();
     const btn = document.getElementById("btn-signup-submit");
-    const verifyBox = document.getElementById("email-verification-box");
-    const verifyStatus = document.getElementById("verify-status-text");
-    const verifyBadge = document.getElementById("verify-code-badge");
 
     const name = document.getElementById("signup-name").value.trim();
     const company = document.getElementById("signup-company").value.trim();
@@ -556,19 +553,12 @@ document.getElementById("form-signup").addEventListener("submit", async (e) => {
 
     const users = await getHRDUsers();
     if (users.some(u => normalizeEmail(u.email) === email || isSuperAdminEmail(email))) {
-        alert("Email sudah terdaftar atau sedang menunggu konfirmasi! Silakan gunakan tab Login jika sudah disetujui.");
+        alert("Email tersebut sudah terdaftar atau sedang menunggu konfirmasi Super Admin.");
         return;
     }
 
     btn.disabled = true;
-    btn.innerText = "Memverifikasi Email...";
-    verifyBox.classList.remove("hidden");
-    const otpCode = Math.floor(100000 + Math.random() * 900000);
-    verifyStatus.innerText = `⏳ Mengirim & memverifikasi koneksi ke ${email}...`;
-    verifyBadge.innerText = `OTP: ${otpCode}`;
-
-    await new Promise(resolve => setTimeout(resolve, 900));
-    verifyStatus.innerText = `✅ Email ${email} terverifikasi otomatis!`;
+    btn.innerText = "Mengirim Pengajuan...";
 
     const newUser = {
         id: Date.now(),
@@ -587,47 +577,11 @@ document.getElementById("form-signup").addEventListener("submit", async (e) => {
     await recordAccessLog(newUser.name, newUser.email, "Mengajukan pendaftaran akun (Menunggu Konfirmasi)");
 
     btn.disabled = false;
-    btn.innerText = "Verifikasi Email & Daftar Akun";
-    verifyBox.classList.add("hidden");
+    btn.innerText = "Ajukan Pendaftaran Akun";
     document.getElementById("form-signup").reset();
     switchAuthTab("login");
 
-    alert("Pendaftaran terkirim! Akun Anda menunggu konfirmasi dari Super Admin sebelum bisa digunakan untuk login.");
-});
-
-    btn.disabled = true;
-    btn.innerText = "Memverifikasi Email...";
-    verifyBox.classList.remove("hidden");
-    const otpCode = Math.floor(100000 + Math.random() * 900000);
-    verifyStatus.innerText = `⏳ Mengirim & memverifikasi koneksi ke ${email}...`;
-    verifyBadge.innerText = `OTP: ${otpCode}`;
-
-    await new Promise(resolve => setTimeout(resolve, 900));
-    verifyStatus.innerText = `✅ Email ${email} terverifikasi otomatis!`;
-
-    const newUser = {
-        id: Date.now(),
-        name,
-        company,
-        email,
-        password,
-        role: "staff_hrd",
-        verified: true,
-        verifiedAt: new Date().toLocaleString("id-ID")
-    };
-
-    users.push(newUser);
-    await saveHRDUsers(users);
-    await recordAccessLog(newUser.name, newUser.email, "Daftar Akun Terverifikasi & Login");
-    localStorage.setItem(DB_KEYS.CURRENT_HRD, JSON.stringify(newUser));
-
-    btn.disabled = false;
-    btn.innerText = "Verifikasi Email & Daftar Akun";
-    verifyBox.classList.add("hidden");
-    document.getElementById("form-signup").reset();
-
-    alert("Pendaftaran & verifikasi email berhasil! Akun terdaftar sebagai Staf HRD.");
-    openHRDDashboard(newUser);
+    alert("Pendaftaran berhasil dikirim! Akun Anda menunggu konfirmasi dari Super Admin sebelum bisa login ke dashboard.");
 });
 
 document.getElementById("form-login").addEventListener("submit", async (e) => {
@@ -647,7 +601,7 @@ document.getElementById("form-login").addEventListener("submit", async (e) => {
     });
 
     if (!foundUser) {
-        alert("Email atau password HRD salah, atau akses Anda telah dihapus oleh Super Admin!");
+        alert("Email atau password HRD salah, atau pendaftaran Anda ditolak/dihapus oleh Super Admin!");
         btn.disabled = false;
         btn.innerText = "Masuk ke Dashboard";
         return;
@@ -679,6 +633,45 @@ async function logoutHRD() {
     showHRDPortal();
 }
 
+async function approvePendingAccount(emailToApprove) {
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    if (!currentHRD || !isSuperAdminEmail(currentHRD.email)) {
+        alert("Hanya Super Admin yang berhak mengonfirmasi pendaftaran akun!");
+        return;
+    }
+
+    const users = await getHRDUsers();
+    const idx = users.findIndex(u => normalizeEmail(u.email) === normalizeEmail(emailToApprove));
+    if (idx === -1) return;
+
+    users[idx].approved = true;
+    users[idx].approvedAt = new Date().toLocaleString("id-ID");
+    await saveHRDUsers(users);
+    await recordAccessLog(currentHRD.name, currentHRD.email, `Menyetujui pendaftaran akun ${emailToApprove}`);
+
+    await renderPendingApprovals();
+    await renderRegisteredAccounts();
+    await renderLoginHistory();
+    alert(`Akun ${emailToApprove} telah dikonfirmasi dan kini dapat login sebagai Staf HRD.`);
+}
+
+async function rejectPendingAccount(emailToReject) {
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    if (!currentHRD || !isSuperAdminEmail(currentHRD.email)) {
+        alert("Hanya Super Admin yang berhak menolak pendaftaran akun!");
+        return;
+    }
+    if (!confirm(`Tolak dan hapus pengajuan pendaftaran akun ${emailToReject}?`)) return;
+
+    const users = (await getHRDUsers()).filter(u => normalizeEmail(u.email) !== normalizeEmail(emailToReject));
+    await saveHRDUsers(users);
+    await recordAccessLog(currentHRD.name, currentHRD.email, `Menolak pendaftaran akun ${emailToReject}`);
+
+    await renderPendingApprovals();
+    await renderRegisteredAccounts();
+    await renderLoginHistory();
+}
+
 async function deleteStaffAccount(emailToDelete) {
     const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
     if (!currentHRD || !isSuperAdminEmail(currentHRD.email)) {
@@ -694,6 +687,7 @@ async function deleteStaffAccount(emailToDelete) {
     const users = (await getHRDUsers()).filter(u => normalizeEmail(u.email) !== normalizeEmail(emailToDelete));
     await saveHRDUsers(users);
     await recordAccessLog(currentHRD.name, currentHRD.email, `Menghapus akses akun ${emailToDelete}`);
+    await renderPendingApprovals();
     await renderRegisteredAccounts();
     await renderLoginHistory();
 }
@@ -744,6 +738,7 @@ function switchDashTab(tabName, btnElement) {
     if (tabName === "realtime") {
         renderRealtimeAccessList();
         renderChatMessages();
+        renderPendingApprovals();
         renderRegisteredAccounts();
         renderLoginHistory();
     }
@@ -756,9 +751,61 @@ async function syncAndRenderAll() {
     await renderCodeHistory();
     await renderRealtimeAccessList();
     await renderChatMessages();
+    await renderPendingApprovals();
     await renderRegisteredAccounts();
     await renderLoginHistory();
-    await renderPendingApprovals();
+}
+
+async function renderPendingApprovals() {
+    const card = document.getElementById("pending-approvals-card");
+    const tbody = document.getElementById("pending-approvals-body");
+    const badge = document.getElementById("pending-count-badge");
+    if (!card || !tbody) return;
+
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    const viewerIsSuper = currentHRD && isSuperAdminEmail(currentHRD.email);
+    const users = await getHRDUsers();
+    const pendingUsers = users.filter(u => !isSuperAdminEmail(u.email) && u.approved === false);
+
+    const rtTabBtn = document.querySelectorAll(".dash-tab")[1];
+    if (rtTabBtn) {
+        const existingPill = rtTabBtn.querySelector(".tab-notif-pill");
+        if (existingPill) existingPill.remove();
+        if (viewerIsSuper && pendingUsers.length > 0) {
+            const pill = document.createElement("span");
+            pill.className = "tab-notif-pill";
+            pill.innerText = pendingUsers.length;
+            rtTabBtn.appendChild(pill);
+        }
+    }
+
+    if (!viewerIsSuper) {
+        card.classList.add("hidden");
+        return;
+    }
+
+    card.classList.remove("hidden");
+    if (badge) badge.innerText = `${pendingUsers.length} Menunggu`;
+
+    if (pendingUsers.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:#64748b;">Tidak ada permintaan pendaftaran akun baru yang menunggu konfirmasi.</td></tr>`;
+        return;
+    }
+
+    tbody.innerHTML = pendingUsers.map(u => `
+        <tr>
+            <td><small>${u.registeredAt || "-"}</small></td>
+            <td><strong>${u.name}</strong></td>
+            <td>${u.email}</td>
+            <td>${u.company}</td>
+            <td>
+                <div class="action-btn-group">
+                    <button type="button" class="btn pdf-btn small" onclick="approvePendingAccount('${u.email}')">Setujui</button>
+                    <button type="button" class="btn danger small" onclick="rejectPendingAccount('${u.email}')">Tolak</button>
+                </div>
+            </td>
+        </tr>
+    `).join("");
 }
 
 async function renderRegisteredAccounts() {
@@ -811,97 +858,6 @@ async function renderLoginHistory() {
             <td>${log.name}</td>
             <td>${log.email}</td>
             <td><span class="status-pill status-completed">${log.activity}</span></td>
-        </tr>
-    `).join("");
-}
-async function approvePendingAccount(emailToApprove) {
-    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
-    if (!currentHRD || !isSuperAdminEmail(currentHRD.email)) {
-        alert("Hanya Super Admin yang dapat mengonfirmasi pendaftaran akun!");
-        return;
-    }
-
-    const users = await getHRDUsers();
-    const idx = users.findIndex(u => normalizeEmail(u.email) === normalizeEmail(emailToApprove));
-    if (idx === -1) return;
-
-    users[idx].approved = true;
-    users[idx].approvedAt = new Date().toLocaleString("id-ID");
-    await saveHRDUsers(users);
-    await recordAccessLog(currentHRD.name, currentHRD.email, `Menyetujui pendaftaran akun ${emailToApprove}`);
-
-    await renderPendingApprovals();
-    await renderRegisteredAccounts();
-    await renderLoginHistory();
-    alert(`✅ Akun ${emailToApprove} telah dikonfirmasi dan aktif sebagai Staf HRD.`);
-}
-
-async function rejectPendingAccount(emailToReject) {
-    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
-    if (!currentHRD || !isSuperAdminEmail(currentHRD.email)) {
-        alert("Hanya Super Admin yang dapat menolak pendaftaran akun!");
-        return;
-    }
-    if (!confirm(`Tolak dan hapus pengajuan akun ${emailToReject}?`)) return;
-
-    const users = (await getHRDUsers()).filter(u => normalizeEmail(u.email) !== normalizeEmail(emailToReject));
-    await saveHRDUsers(users);
-    await recordAccessLog(currentHRD.name, currentHRD.email, `Menolak pendaftaran akun ${emailToReject}`);
-
-    await renderPendingApprovals();
-    await renderRegisteredAccounts();
-    await renderLoginHistory();
-}
-
-async function renderPendingApprovals() {
-    const card = document.getElementById("pending-approvals-card");
-    const tbody = document.getElementById("pending-approvals-body");
-    const badge = document.getElementById("pending-count-badge");
-    if (!card || !tbody) return;
-
-    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
-    const viewerIsSuper = currentHRD && isSuperAdminEmail(currentHRD.email);
-    const users = await getHRDUsers();
-    const pendingUsers = users.filter(u => !isSuperAdminEmail(u.email) && u.approved === false);
-
-    // Update badge pada tombol tab Akses Real-Time, Log & Akun
-    const rtTabBtn = document.querySelectorAll(".dash-tab")[1];
-    if (rtTabBtn) {
-        const existingPill = rtTabBtn.querySelector(".tab-notif-pill");
-        if (existingPill) existingPill.remove();
-        if (viewerIsSuper && pendingUsers.length > 0) {
-            const pill = document.createElement("span");
-            pill.className = "tab-notif-pill";
-            pill.innerText = pendingUsers.length;
-            rtTabBtn.appendChild(pill);
-        }
-    }
-
-    if (!viewerIsSuper) {
-        card.classList.add("hidden");
-        return;
-    }
-
-    card.classList.remove("hidden");
-    if (badge) badge.innerText = `${pendingUsers.length} Menunggu`;
-
-    if (pendingUsers.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:#64748b;">Tidak ada permintaan pendaftaran akun baru yang menunggu konfirmasi.</td></tr>`;
-        return;
-    }
-
-    tbody.innerHTML = pendingUsers.map(u => `
-        <tr>
-            <td><small>${u.registeredAt || "-"}</small></td>
-            <td><strong>${u.name}</strong></td>
-            <td>${u.email}</td>
-            <td>${u.company}</td>
-            <td>
-                <div class="action-btn-group">
-                    <button type="button" class="btn pdf-btn small" onclick="approvePendingAccount('${u.email}')">✓ Setujui</button>
-                    <button type="button" class="btn danger small" onclick="rejectPendingAccount('${u.email}')">✕ Tolak</button>
-                </div>
-            </td>
         </tr>
     `).join("");
 }
