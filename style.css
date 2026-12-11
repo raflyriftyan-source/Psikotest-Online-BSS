@@ -790,4 +790,18 @@ select:focus {
         width: 100%;
     }
 }
+.status-pending {
+    background: #ffedd5;
+    color: #c2410c;
+    border: 1px solid #fdba74;
+}
 
+.tab-notif-pill {
+    background: #dc2626;
+    color: #ffffff;
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    margin-left: 6px;
+    font-weight: 700;
+}
