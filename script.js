@@ -519,22 +519,18 @@ window.addEventListener("DOMContentLoaded", async () => {
 
 function hideAllScreens() {
     ["hrd-auth-screen", "hrd-dashboard-screen", "start-screen", "test-screen", "disqualified-screen", "result-screen"]
-        .forEach(id => document.getElementById(id).classList.add("hidden"));
-}
-
-function showHRDPortal() {
-    hideAllScreens();
-    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
-    if (currentHRD) {
-        openHRDDashboard(currentHRD);
-    } else {
-        document.getElementById("hrd-auth-screen").classList.remove("hidden");
-    }
+        .forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.classList.add("hidden");
+        });
 }
 
 function showCandidateGate() {
     hideAllScreens();
-    document.getElementById("start-screen").classList.remove("hidden");
+    const startScreen = document.getElementById("start-screen");
+    if (startScreen) {
+        startScreen.classList.remove("hidden");
+    }
 }
 
 // ==========================================
