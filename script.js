@@ -1,7 +1,6 @@
 // ==========================================
 // 0. KONFIGURASI CLOUD DATABASE (FIREBASE) & SUPER ADMIN
 // ==========================================
-// Opsional: Isi dengan URL Firebase Realtime Database Anda agar sinkron lintas perangkat real-time
 const FIREBASE_DB_URL = "https://psikotest-bara-sangray-default-rtdb.asia-southeast1.firebasedatabase.app";
 
 const SUPER_ADMIN_EMAIL = "rafly.riftyan@gmail";
@@ -251,7 +250,8 @@ function ensureDefaultSuperAdmin(users) {
             email: SUPER_ADMIN_EMAIL,
             password: SUPER_ADMIN_PASS,
             role: "super_admin",
-            verified: true
+            verified: true,
+            approved: true
         });
     }
     return users;
@@ -495,15 +495,16 @@ window.addEventListener("DOMContentLoaded", async () => {
         }
     }
 
-    await heartbeatPresence(); 
-    // Jaring pengaman agar layar tidak blank jika salah satu fungsi gagal
+    await heartbeatPresence();
+
     const allScreensHidden = ["hrd-auth-screen", "hrd-dashboard-screen", "start-screen", "test-screen", "disqualified-screen", "result-screen"]
         .every(id => document.getElementById(id)?.classList.contains("hidden"));
     if (allScreensHidden) {
         document.getElementById("start-screen")?.classList.remove("hidden");
     }
+
     setInterval(async () => {
-        await heartbeatPresence(); 
+        await heartbeatPresence();
         const dashVisible = !document.getElementById("hrd-dashboard-screen").classList.contains("hidden");
         const codesVisible = !document.getElementById("dash-tab-codes").classList.contains("hidden");
         const rtVisible = !document.getElementById("dash-tab-realtime").classList.contains("hidden");
@@ -512,6 +513,8 @@ window.addEventListener("DOMContentLoaded", async () => {
         }
         if (dashVisible && rtVisible) {
             await renderChatMessages();
+            await renderPendingApprovals();
+            await renderRegisteredAccounts();
             await renderLoginHistory();
         }
     }, 5000);
@@ -530,6 +533,17 @@ function showCandidateGate() {
     const startScreen = document.getElementById("start-screen");
     if (startScreen) {
         startScreen.classList.remove("hidden");
+    }
+}
+
+function showHRDPortal() {
+    hideAllScreens();
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    if (currentHRD) {
+        openHRDDashboard(currentHRD);
+    } else {
+        switchAuthTab("login");
+        document.getElementById("hrd-auth-screen")?.classList.remove("hidden");
     }
 }
 
@@ -1913,6 +1927,7 @@ async function finishTest() {
     document.getElementById("res-kostick-desc").innerText = kostickDescriptions[dominantKostick];
     document.getElementById("res-logic-math").innerText = `Log ${logicText} • Mat ${mathText}`;
 }
+
 // ==========================================
 // 13. POP-UP LIGHTBOX FOTO KANDIDAT (DASHBOARD HRD)
 // ==========================================
