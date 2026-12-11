@@ -495,9 +495,15 @@ window.addEventListener("DOMContentLoaded", async () => {
         }
     }
 
-    await heartbeatPresence();
+    await heartbeatPresence(); 
+    // Jaring pengaman agar layar tidak blank jika salah satu fungsi gagal
+    const allScreensHidden = ["hrd-auth-screen", "hrd-dashboard-screen", "start-screen", "test-screen", "disqualified-screen", "result-screen"]
+        .every(id => document.getElementById(id)?.classList.contains("hidden"));
+    if (allScreensHidden) {
+        document.getElementById("start-screen")?.classList.remove("hidden");
+    }
     setInterval(async () => {
-        await heartbeatPresence();
+        await heartbeatPresence(); 
         const dashVisible = !document.getElementById("hrd-dashboard-screen").classList.contains("hidden");
         const codesVisible = !document.getElementById("dash-tab-codes").classList.contains("hidden");
         const rtVisible = !document.getElementById("dash-tab-realtime").classList.contains("hidden");
