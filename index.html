@@ -68,6 +68,11 @@
             <button type="submit" id="btn-signup-submit" class="btn primary">Ajukan Pendaftaran Akun</button>
         </form>
 
+        <div class="switch-portal-link">
+            <a href="#" onclick="showCandidateGate()">&larr; Kembali ke Halaman Kandidat</a>
+        </div>
+    </div>
+
     <!-- MODE 2: DASHBOARD HRD -->
     <div id="hrd-dashboard-screen" class="dashboard-wrapper hidden">
         <header class="dash-navbar">
@@ -113,30 +118,6 @@
             </div>
 
             <div class="card" style="margin-top: 20px;">
-                <!-- Notifikasi Konfirmasi Pendaftaran Akun HRD (Khusus Super Admin) -->
-            <div id="pending-approvals-card" class="card hidden" style="margin-top: 20px; border-left: 5px solid #ea580c;">
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
-                    <div>
-                        <h3 style="margin:0;">🔔 Notifikasi Permintaan Pendaftaran Akun HRD</h3>
-                        <small class="muted">Pendaftar baru tidak dapat masuk sebelum dikonfirmasi oleh Super Admin.</small>
-                    </div>
-                    <span id="pending-count-badge" class="status-pill status-ongoing">0 Menunggu</span>
-                </div>
-                <div class="table-responsive">
-                    <table class="history-table">
-                        <thead>
-                            <tr>
-                                <th>Waktu Daftar</th>
-                                <th>Nama Pendaftar</th>
-                                <th>Email</th>
-                                <th>Perusahaan</th>
-                                <th>Konfirmasi</th>
-                            </tr>
-                        </thead>
-                        <tbody id="pending-approvals-body"></tbody>
-                    </table>
-                </div>
-            </div>
                 <div class="filter-header">
                     <div>
                         <h3 style="margin:0;">Riwayat Penggunaan Kode & Seleksi Real-Time</h3>
@@ -194,7 +175,7 @@
                     </form>
                 </div>
             </div>
-            
+
             <!-- Notifikasi Konfirmasi Pendaftaran Akun HRD (Khusus Super Admin) -->
             <div id="pending-approvals-card" class="card hidden" style="margin-top: 20px; border-left: 5px solid #ea580c;">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
@@ -219,7 +200,7 @@
                     </table>
                 </div>
             </div>
-            
+
             <!-- Panel Manajemen Akun Terdaftar (Hapus Akses Staf untuk Super Admin) -->
             <div class="card" style="margin-top: 20px;">
                 <h3 style="margin-top:0;">👥 Akun HRD Terdaftar & Pengaturan Akses</h3>
@@ -442,8 +423,8 @@
             <div style="flex:1; height:230px;"><canvas id="chart-aspects-canvas"></canvas></div>
         </div>
     </div>
-    
-<!-- POP-UP MODAL PERBESAR FOTO KANDIDAT -->
+
+    <!-- POP-UP MODAL PERBESAR FOTO KANDIDAT -->
     <div id="photo-modal" class="photo-modal hidden" onclick="closePhotoModal(event)">
         <div class="photo-modal-content" onclick="event.stopPropagation()">
             <button type="button" class="photo-modal-close" onclick="closePhotoModal()">&times;</button>
@@ -459,7 +440,7 @@
             </div>
         </div>
     </div>
-    
+
     <script src="script.js"></script>
 </body>
 </html>
