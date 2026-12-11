@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Portal Psikotes & HRD Assessment</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+</head>
+<body>
+
+    <!-- MONITOR WEBCAM PENGAWAS -->
+    <div id="proctor-box" class="hidden">
+        <video id="webcam" autoplay playsinline muted></video>
+        <canvas id="motion-canvas" width="240" height="180" class="hidden"></canvas>
+        <div class="proctor-status">
+            <span class="dot"></span> Kamera Pengawas Aktif
+        </div>
+        <div id="warning-text" class="warning-text"></div>
+    </div>
+
+    <!-- MODE 1: PORTAL LOGIN / SIGN UP HRD -->
+    <div id="hrd-auth-screen" class="container auth-container hidden">
+        <div class="brand-header">
+            <img id="auth-logo" src="" alt="Logo Perusahaan" class="company-logo hidden">
+            <h1 id="auth-company-name">HRD Assessment Portal</h1>
+            <p class="subtitle">Kelola Kode Tes, Pantau Kandidat, & Kustomisasi Ujian</p>
+        </div>
+
+        <div class="tabs">
+            <button type="button" id="tab-login" class="tab-btn active" onclick="switchAuthTab('login')">Login HRD</button>
+            <button type="button" id="tab-signup" class="tab-btn" onclick="switchAuthTab('signup')">Daftar Akun HRD</button>
+        </div>
+
+        <form id="form-login" class="auth-form">
+            <div class="form-group">
+                <label>Email HRD</label>
+                <input type="email" id="login-email" placeholder="hrd@perusahaan.com" required>
+            </div>
+            <div class="form-group">
+                <label>Password</label>
+                <input type="password" id="login-password" placeholder="Masukkan password..." required>
+            </div>
+            <button type="submit" id="btn-login-submit" class="btn primary">Masuk ke Dashboard</button>
+        </form>
+
+        <form id="form-signup" class="auth-form hidden">
+            <div class="form-group">
+                <label>Nama Lengkap HRD</label>
+                <input type="text" id="signup-name" placeholder="Contoh: Rafly Riftyandika" required>
+            </div>
+            <div class="form-group">
+                <label>Nama Perusahaan</label>
+                <input type="text" id="signup-company" placeholder="Contoh: BARA SANGRAY SEHATI" required>
+            </div>
+            <div class="form-group">
+                <label>Email HRD</label>
+                <input type="email" id="signup-email" placeholder="hrd@perusahaan.com" required>
+            </div>
+            <div class="form-group">
+                <label>Password</label>
+                <input type="password" id="signup-password" placeholder="Minimal 6 karakter" required>
+            </div>
+            <button type="submit" id="btn-signup-submit" class="btn primary">Buat & Simpan Akun HRD</button>
+        </form>
+
+        <div class="switch-portal-link">
+            <a href="#" onclick="showCandidateGate()">&larr; Masuk sebagai Kandidat (Punya Kode Tes)</a>
+        </div>
+    </div>
+
+    <!-- MODE 2: DASHBOARD HRD -->
+    <div id="hrd-dashboard-screen" class="dashboard-wrapper hidden">
+        <header class="dash-navbar">
+            <div class="dash-brand">
+                <img id="dash-logo" src="" alt="Logo" class="nav-logo hidden">
+                <div>
+                    <h2 id="dash-company-title">HRD Dashboard</h2>
+                    <small id="dash-hrd-greeting">Halo, HRD</small>
+                </div>
+            </div>
+            <div class="dash-nav-actions">
+                <button type="button" class="btn secondary small" onclick="showCandidateGate()">Buka Halaman Kandidat</button>
+                <button type="button" class="btn danger small" onclick="logoutHRD()">Logout</button>
+            </div>
+        </header>
+
+        <div class="dash-tabs">
+            <button class="dash-tab active" onclick="switchDashTab('codes', this)">🔑 Generate Kode & History Tes</button>
+            <button class="dash-tab" onclick="switchDashTab('loginhistory', this)">🕒 History Login HRD</button>
+            <button class="dash-tab" onclick="switchDashTab('customize', this)">🎨 Kustomisasi Tampilan & Logo</button>
+        </div>
+
+        <!-- TAB 1: GENERATE KODE & HISTORY KANDIDAT -->
+        <div id="dash-tab-codes" class="dash-content">
+            <div class="card">
+                <h3>Buat Kode Undangan Psikotes Baru</h3>
+                <p class="muted">Kode ini hanya berlaku untuk 1 kandidat. Modul mencakup CFIT, Logika, Matematika, Kostick & DISC.</p>
+                <div class="generate-row">
+                    <input type="text" id="target-candidate-name" placeholder="Nama Kandidat (Opsional, misal: Luna)">
+                    <input type="text" id="target-position" placeholder="Posisi Dilamar (misal: TL CRO)">
+                    <button type="button" class="btn primary" onclick="generateTestCode()">+ Generate Kode Tes</button>
+                </div>
+
+                <div id="generated-result-box" class="generated-box hidden">
+                    <div>
+                        <span class="badge">Kode Siap Digunakan</span>
+                        <h2 id="latest-code-display" style="margin: 5px 0;">PSI-0000</h2>
+                        <a id="latest-link-display" href="#" target="_blank" style="color: var(--primary-color); font-size: 13px; text-decoration: underline; word-break: break-all;"></a>
+                    </div>
+                    <button type="button" class="btn primary" onclick="copyLatestInviteLink()">📋 Copy Link Undangan</button>
+                </div>
+            </div>
+
+            <div class="card" style="margin-top: 20px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
+                    <h3 style="margin:0;">Riwayat Penggunaan Kode & Hasil Kandidat</h3>
+                    <button type="button" class="btn secondary small" onclick="syncAndRenderAll()">🔄 Refresh Data Cloud</button>
+                </div>
+                <div class="table-responsive">
+                    <table class="history-table">
+                        <thead>
+                            <tr>
+                                <th>Kode Tes</th>
+                                <th>Kandidat & Posisi</th>
+                                <th>Status</th>
+                                <th>Ringkasan (IQ | Kostick | DISC)</th>
+                                <th>Foto Pelaksanaan</th>
+                                <th>Waktu / Keterangan</th>
+                                <th>Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="history-table-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 2: HISTORY LOGIN HRD -->
+        <div id="dash-tab-loginhistory" class="dash-content hidden">
+            <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
+                    <div>
+                        <h3 style="margin:0;">Riwayat Akses & Login Akun HRD</h3>
+                        <p class="muted" style="margin:4px 0 0;">Mencatat setiap aktivitas pendaftaran dan login akun HRD yang tersimpan.</p>
+                    </div>
+                    <button type="button" class="btn secondary small" onclick="renderLoginHistory()">🔄 Refresh Log</button>
+                </div>
+                <div class="table-responsive">
+                    <table class="history-table">
+                        <thead>
+                            <tr>
+                                <th>Waktu Login</th>
+                                <th>Nama HRD</th>
+                                <th>Email</th>
+                                <th>Perusahaan</th>
+                                <th>Aktivitas / Perangkat</th>
+                            </tr>
+                        </thead>
+                        <tbody id="login-history-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 3: KUSTOMISASI BRANDING -->
+        <div id="dash-tab-customize" class="dash-content hidden">
+            <div class="card">
+                <h3>Kustomisasi Halaman Tes & Identitas Perusahaan</h3>
+                <p class="muted">Perubahan akan langsung diterapkan pada portal kandidat dan laporan PDF HRD.</p>
+
+                <div class="custom-grid">
+                    <div>
+                        <div class="form-group">
+                            <label>Nama Perusahaan / Judul Portal</label>
+                            <input type="text" id="custom-company-name" placeholder="HRD ROOM / BARA SANGRAY SEHATI">
+                        </div>
+                        <div class="form-group">
+                            <label>Pesan Sambutan Kandidat</label>
+                            <input type="text" id="custom-welcome-msg" placeholder="Modul: CFIT • Logika • Matematika • Kostick • DISC">
+                        </div>
+                        <div class="form-group">
+                            <label>Warna Tema Utama (Tombol & Header)</label>
+                            <div style="display:flex; gap:10px; align-items:center;">
+                                <input type="color" id="custom-primary-color" value="#ea580c" style="width:60px; height:42px; padding:2px;">
+                                <span id="color-hex-label">#ea580c</span>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>Upload Logo Perusahaan (PNG/JPG, Maks 500KB)</label>
+                            <input type="file" id="custom-logo-input" accept="image/*">
+                        </div>
+                        <div style="display:flex; gap:10px;">
+                            <button type="button" class="btn primary" onclick="saveBrandingSettings()">💾 Simpan Kustomisasi</button>
+                            <button type="button" class="btn secondary" onclick="resetBrandingSettings()">Reset Default</button>
+                        </div>
+                    </div>
+
+                    <div class="preview-panel">
+                        <h4>Pratinjau Tampilan Kandidat</h4>
+                        <div class="preview-card-box" id="preview-box-border">
+                            <img id="preview-custom-logo" src="" class="company-logo hidden" alt="Preview Logo">
+                            <h3 id="preview-custom-title">Psikotes Online</h3>
+                            <p id="preview-custom-desc" class="muted">Modul: CFIT • Logika • Matematika • Kostick • DISC</p>
+                            <button type="button" class="btn primary" id="preview-custom-btn" style="pointer-events:none;">Contoh Tombol Utama</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODE 3A: GERBANG KANDIDAT -->
+    <div id="start-screen" class="container">
+        <div class="brand-header">
+            <img id="candidate-logo" src="" alt="Logo Perusahaan" class="company-logo hidden">
+            <h1 id="candidate-portal-title">Psikotes Online & Asesmen Potensi</h1>
+            <p id="candidate-welcome-msg" class="subtitle">Modul: CFIT • Logika • Matematika • Kostick • DISC</p>
+        </div>
+
+        <div id="code-verification-box" class="code-gate-box">
+            <label for="access-code-input">🔑 Masukkan Kode Akses Tes dari HRD:</label>
+            <div class="code-input-row">
+                <input type="text" id="access-code-input" placeholder="Contoh: PSI-1234" style="text-transform:uppercase;">
+                <button type="button" id="btn-verify-code" class="btn primary" style="width:auto;">Verifikasi Kode</button>
+            </div>
+            <small id="code-feedback-msg" class="feedback-msg"></small>
+        </div>
+
+        <div id="candidate-setup-area" class="hidden">
+            <div class="rules-box">
+                <h3>⚠️ Peraturan Ketat & Sistem Anti-Kecurangan:</h3>
+                <ul>
+                    <li><strong>Kode Sekali Pakai:</strong> Kode akses Anda akan langsung terkunci setelah ujian dimulai.</li>
+                    <li><strong>Kamera Wajib Menyala & Foto Pelaksanaan:</strong> Sistem merekam foto berkala selama tes berlangsung.</li>
+                    <li><strong>Dilarang Pindah Tab / Aplikasi:</strong> Jika berpindah tab atau keluar dari layar penuh, <strong>tes otomatis dihentikan dan dinyatakan GAGAL</strong>.</li>
+                </ul>
+            </div>
+
+            <div class="form-group">
+                <label for="candidate-name">Nama Lengkap Peserta:</label>
+                <input type="text" id="candidate-name" placeholder="Masukkan nama lengkap Anda..." required>
+            </div>
+
+            <div class="form-group">
+                <label for="candidate-phone">Nomor Handphone / WhatsApp:</label>
+                <input type="text" id="candidate-phone" placeholder="Contoh: 081234567890" required>
+            </div>
+
+            <div class="form-group">
+                <label for="candidate-email">Email:</label>
+                <input type="email" id="candidate-email" placeholder="nama@email.com" required>
+            </div>
+
+            <div class="form-group">
+                <label for="candidate-education">Pendidikan Terakhir & Jurusan:</label>
+                <input type="text" id="candidate-education" placeholder="Contoh: S1 Manajemen">
+            </div>
+
+            <div class="camera-check">
+                <video id="preview-webcam" autoplay playsinline muted></video>
+                <p id="camera-status-msg">Status Kamera: Belum diaktifkan</p>
+                <button type="button" id="btn-enable-cam" class="btn secondary">1. Aktifkan Kamera</button>
+            </div>
+
+            <button type="button" id="btn-start-test" class="btn primary" disabled>2. Mulai Psikotes (Layar Penuh)</button>
+        </div>
+
+        <div class="switch-portal-link">
+            <a href="#" onclick="showHRDPortal()">Akses Login HRD / Admin &rarr;</a>
+        </div>
+    </div>
+
+    <!-- MODE 3B: AREA UJIAN BERLANGSUNG -->
+    <div id="test-screen" class="container hidden">
+        <div class="test-header">
+            <div>
+                <span id="section-badge" class="badge">Bagian 1/5</span>
+                <h2 id="section-title">Judul Tes</h2>
+            </div>
+            <div class="timer-box">
+                Sisa Waktu: <span id="timer">00:00</span>
+            </div>
+        </div>
+
+        <div class="progress-bar">
+            <div id="progress-fill"></div>
+        </div>
+
+        <div id="question-container"></div>
+
+        <div class="test-footer">
+            <button type="button" id="btn-next" class="btn primary">Soal Berikutnya &rarr;</button>
+        </div>
+    </div>
+
+    <!-- MODE 3C: DISKUALIFIKASI / GAGAL (TIDAK ADA TOMBOL PDF UNTUK KANDIDAT) -->
+    <div id="disqualified-screen" class="container danger-box hidden">
+        <h1>🚫 TES DIHENTIKAN (GAGAL)</h1>
+        <p id="disqualify-reason">Sistem mendeteksi pelanggaran keamanan.</p>
+        <div class="log-box">
+            <p><strong>Kode Tes:</strong> <span id="dq-code"></span></p>
+            <p><strong>Peserta:</strong> <span id="dq-name"></span></p>
+            <p><strong>Waktu Pelanggaran:</strong> <span id="dq-time"></span></p>
+            <p><strong>Status Akhir:</strong> TIDAK LOLOS (DISKUALIFIKASI)</p>
+        </div>
+        <p class="muted" style="margin-top:18px;">Laporan pelanggaran & hasil pengawasan telah dikirim ke Dashboard HRD.</p>
+        <button type="button" onclick="window.location.href = window.location.pathname" class="btn secondary" style="margin-top:10px;">Keluar</button>
+    </div>
+
+    <!-- MODE 3D: HASIL AKHIR KANDIDAT (TIDAK ADA TOMBOL PDF UNTUK KANDIDAT) -->
+    <div id="result-screen" class="container hidden">
+        <h1>✅ Psikotes Selesai</h1>
+        <p>Terima kasih, <strong id="res-name"></strong> (Kode: <span id="res-code"></span>). Seluruh jawaban dan data psikotes Anda telah tersimpan di Dashboard HRD.</p>
+
+        <div class="result-grid">
+            <div class="result-card">
+                <h3>Estimasi IQ (CFIT & Logika)</h3>
+                <p class="big-score" id="res-iq">0</p>
+                <small id="res-iq-class">-</small>
+            </div>
+            <div class="result-card">
+                <h3>Profil DISC Dominan</h3>
+                <p class="big-score" id="res-disc">-</p>
+                <small id="res-disc-desc">-</small>
+            </div>
+            <div class="result-card">
+                <h3>Gaya Kerja Kostick</h3>
+                <p class="big-score" id="res-kostick">-</p>
+                <small id="res-kostick-desc">-</small>
+            </div>
+            <div class="result-card">
+                <h3>Logika & Matematika</h3>
+                <p class="big-score" id="res-logic-math">0</p>
+                <small>Penalaran & Ketelitian Angka</small>
+            </div>
+        </div>
+
+        <button type="button" onclick="window.location.href = window.location.pathname" class="btn primary">Selesai & Keluar</button>
+    </div>
+
+    <!-- AREA RENDER GRAFIK & DOKUMEN PDF (KHUSUS HRD) -->
+    <div id="pdf-print-wrapper" style="position:fixed; left:-9999px; top:0;">
+        <div id="pdf-charts-temp" style="width:720px; background:#fff; padding:10px; display:flex; gap:14px;">
+            <div style="flex:1; height:230px;"><canvas id="chart-disc-canvas"></canvas></div>
+            <div style="flex:1; height:230px;"><canvas id="chart-aspects-canvas"></canvas></div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
