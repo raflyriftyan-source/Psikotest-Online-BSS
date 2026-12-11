@@ -958,7 +958,7 @@ async function renderCodeHistory() {
         const displayName = item.actualCandidateName || item.targetName;
         const caps = item.captures || [];
         const thumbsHtml = caps.length > 0
-            ? `<div class="table-thumb-group">${caps.map(c => `<img src="${c.img}" class="table-thumb" title="${c.label} (${c.time})">`).join("")}</div>`
+            ? `<div class="table-thumb-group">${caps.map((c, idx) => `<img src="${c.img}" class="table-thumb" title="Klik untuk memperbesar: ${c.label} (${c.time})" onclick="openPhotoModal('${item.code}', ${idx})">`).join("")}</div>`
             : `<small class="muted">Belum ada foto</small>`;
 
         const sel = (item.status === "completed" || item.status === "failed")
@@ -1817,3 +1817,57 @@ async function finishTest() {
     document.getElementById("res-kostick-desc").innerText = kostickDescriptions[dominantKostick];
     document.getElementById("res-logic-math").innerText = `Log ${logicText} • Mat ${mathText}`;
 }
+// ==========================================
+// 13. POP-UP LIGHTBOX FOTO KANDIDAT (DASHBOARD HRD)
+// ==========================================
+let currentModalPhotos = [];
+let currentModalPhotoIdx = 0;
+let currentModalCandidateLabel = "";
+
+async function openPhotoModal(code, photoIdx = 0) {
+    const codes = await getTestCodes();
+    const record = codes.find(c => c.code === code);
+    if (!record || !record.captures || record.captures.length === 0) return;
+
+    currentModalPhotos = record.captures;
+    currentModalPhotoIdx = photoIdx;
+    const candidateDisplay = record.actualCandidateName || record.targetName;
+    currentModalCandidateLabel = `${candidateDisplay} (${record.code} • ${record.position})`;
+
+    updatePhotoModalView();
+    document.getElementById("photo-modal").classList.remove("hidden");
+}
+
+function updatePhotoModalView() {
+    const item = currentModalPhotos[currentModalPhotoIdx];
+    if (!item) return;
+
+    document.getElementById("modal-photo-img").src = item.img;
+    document.getElementById("modal-photo-title").innerText = currentModalCandidateLabel;
+    document.getElementById("modal-photo-meta").innerText = `Tahap: ${item.label} • Pukul ${item.time}`;
+    document.getElementById("modal-photo-counter").innerText = `${currentModalPhotoIdx + 1} / ${currentModalPhotos.length}`;
+
+    document.getElementById("btn-prev-photo").disabled = currentModalPhotoIdx === 0;
+    document.getElementById("btn-next-photo").disabled = currentModalPhotoIdx === currentModalPhotos.length - 1;
+}
+
+function navigatePhotoModal(step) {
+    const nextIdx = currentModalPhotoIdx + step;
+    if (nextIdx >= 0 && nextIdx < currentModalPhotos.length) {
+        currentModalPhotoIdx = nextIdx;
+        updatePhotoModalView();
+    }
+}
+
+function closePhotoModal() {
+    document.getElementById("photo-modal").classList.add("hidden");
+}
+
+document.addEventListener("keydown", (e) => {
+    const modal = document.getElementById("photo-modal");
+    if (modal && !modal.classList.contains("hidden")) {
+        if (e.key === "Escape") closePhotoModal();
+        if (e.key === "ArrowLeft") navigatePhotoModal(-1);
+        if (e.key === "ArrowRight") navigatePhotoModal(1);
+    }
+});
