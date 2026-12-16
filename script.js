@@ -1983,3 +1983,83 @@ document.addEventListener("keydown", (e) => {
     }
 });
 
+// ==========================================
+// 14. GESER (DRAG) KOTAK KAMERA PENGAWAS
+// ==========================================
+(function initDraggableProctorBox() {
+    let isDragging = false;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    function getBox() {
+        return document.getElementById("proctor-box");
+    }
+
+    function startDrag(clientX, clientY) {
+        const box = getBox();
+        if (!box) return;
+        const rect = box.getBoundingClientRect();
+        isDragging = true;
+        offsetX = clientX - rect.left;
+        offsetY = clientY - rect.top;
+
+        box.style.setProperty("left", `${rect.left}px`, "important");
+        box.style.setProperty("top", `${rect.top}px`, "important");
+        box.style.setProperty("right", "auto", "important");
+        box.style.setProperty("bottom", "auto", "important");
+        box.classList.add("dragging");
+    }
+
+    function moveDrag(clientX, clientY) {
+        if (!isDragging) return;
+        const box = getBox();
+        if (!box) return;
+
+        const maxX = Math.max(8, window.innerWidth - box.offsetWidth - 8);
+        const maxY = Math.max(8, window.innerHeight - box.offsetHeight - 8);
+
+        const nextLeft = Math.max(8, Math.min(clientX - offsetX, maxX));
+        const nextTop = Math.max(8, Math.min(clientY - offsetY, maxY));
+
+        box.style.setProperty("left", `${nextLeft}px`, "important");
+        box.style.setProperty("top", `${nextTop}px`, "important");
+    }
+
+    function endDrag() {
+        if (!isDragging) return;
+        isDragging = false;
+        const box = getBox();
+        if (box) box.classList.remove("dragging");
+    }
+
+    document.addEventListener("mousedown", (e) => {
+        const box = getBox();
+        if (box && e.button === 0 && (e.target === box || box.contains(e.target))) {
+            e.preventDefault();
+            startDrag(e.clientX, e.clientY);
+        }
+    });
+
+    document.addEventListener("mousemove", (e) => {
+        if (!isDragging) return;
+        e.preventDefault();
+        moveDrag(e.clientX, e.clientY);
+    });
+
+    document.addEventListener("mouseup", endDrag);
+
+    document.addEventListener("touchstart", (e) => {
+        const box = getBox();
+        if (box && e.touches.length === 1 && (e.target === box || box.contains(e.target))) {
+            startDrag(e.touches[0].clientX, e.touches[0].clientY);
+        }
+    }, { passive: true });
+
+    document.addEventListener("touchmove", (e) => {
+        if (!isDragging || e.touches.length !== 1) return;
+        e.preventDefault();
+        moveDrag(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: false });
+
+    document.addEventListener("touchend", endDrag);
+})();
