@@ -624,34 +624,34 @@ select:focus {
 }
 
 #proctor-box {
-    position: fixed;
-    bottom: 14px;
-    right: 14px;
-    width: 136px;
-    background: #0f172a;
-    color: #ffffff;
-    padding: 6px;
-    border-radius: 8px;
-    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
-    z-index: 9999;
-    text-align: center;
-    cursor: grab;
-    user-select: none;
-    touch-action: none;
+    position: fixed !important;
+    bottom: 14px !important;
+    right: 14px !important;
+    width: 136px !important;
+    background: #0f172a !important;
+    color: #ffffff !important;
+    padding: 6px !important;
+    border-radius: 8px !important;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28) !important;
+    z-index: 99999 !important;
+    text-align: center !important;
+    cursor: grab !important;
+    user-select: none !important;
+    touch-action: none !important;
 }
 
 #proctor-box.dragging {
-    cursor: grabbing;
-    opacity: 0.92;
+    cursor: grabbing !important;
+    opacity: 0.92 !important;
 }
 
 #proctor-box video {
-    width: 100%;
-    height: 88px;
-    border-radius: 5px;
-    object-fit: cover;
-    transform: scaleX(-1);
-    pointer-events: none;
+    width: 100% !important;
+    height: 88px !important;
+    border-radius: 5px !important;
+    object-fit: cover !important;
+    transform: scaleX(-1) !important;
+    pointer-events: none !important;
 }
 
 #proctor-box .proctor-status {
