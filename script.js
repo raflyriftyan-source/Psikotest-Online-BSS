@@ -1103,7 +1103,7 @@ async function renderCodeHistory() {
 }
 
 // ==========================================
-// 8. GENERATE LAPORAN PDF DENGAN GRAFIK (HRD ONLY)
+// 8. GENERATE LAPORAN PDF LENGKAP & PSIKOGRAM (HRD ONLY)
 // ==========================================
 let discChartInstance = null;
 let aspectsChartInstance = null;
@@ -1168,6 +1168,237 @@ function buildChartsForPDF(record, primaryColor) {
     });
 }
 
+function buildPsychogramAssessment(record) {
+    const isFailed = record.status === "failed";
+    const iq = Number(record.iqScore);
+    const hasIQ = !Number.isNaN(iq) && iq > 0;
+
+    const cfitParts = (record.cfitScore || "0/4").split("/");
+    const logicParts = (record.logicScore || "0/4").split("/");
+    const mathParts = (record.mathScore || "0/4").split("/");
+
+    const cfitRatio = Number(cfitParts[1]) ? (Number(cfitParts[0]) / Number(cfitParts[1])) : 0;
+    const logicRatio = Number(logicParts[1]) ? (Number(logicParts[0]) / Number(logicParts[1])) : 0;
+    const mathRatio = Number(mathParts[1]) ? (Number(mathParts[0]) / Number(mathParts[1])) : 0;
+
+    const k = record.kostickScores || { L: 0, O: 0, A: 0, S: 0 };
+    const d = record.discScores || { D: 0, I: 0, S: 0, C: 0 };
+
+    const toLevel1to5 = (score01, boost = 0) => {
+        if (isFailed) return 1;
+        const raw = Math.round(1.5 + score01 * 3 + boost);
+        return Math.max(1, Math.min(5, raw));
+    };
+
+    const items = [
+        // INTELEGENSI
+        {
+            group: "Intelegensi",
+            no: 1,
+            name: "Sistematika Berpikir",
+            desc: "Kemampuan untuk menguraikan suatu informasi secara teratur, logis dan mudah dimengerti sehingga dapat membentuk suatu sistem yang menyeluruh dan terpadu.",
+            level: toLevel1to5(cfitRatio, (d.C || 0) * 0.15),
+            normCol: 6
+        },
+        {
+            group: "Intelegensi",
+            no: 2,
+            name: "Kreativitas",
+            desc: "Kemampuan seseorang untuk menghasilkan gagasan-gagasan yang baru dan berguna yang merupakan kombinasi dari unsur-unsur yang telah ada sebelumnya untuk dapat memecahkan masalah yang dihadapinya.",
+            level: toLevel1to5((cfitRatio + logicRatio) / 2, (d.I || 0) * 0.15),
+            normCol: 6
+        },
+        {
+            group: "Intelegensi",
+            no: 3,
+            name: "Daya Tangkap",
+            desc: "Kemampuan individu untuk menerima informasi dari lingkungan.",
+            level: toLevel1to5(logicRatio, hasIQ && iq >= 90 ? 0.4 : 0),
+            normCol: 6
+        },
+        {
+            group: "Intelegensi",
+            no: 4,
+            name: "Kemampuan Analisa Masalah",
+            desc: "Kemampuan dalam melihat masalah secara rinci, analisa data, melihat hubungan yang logis antara yang satu dan yang lain.",
+            level: toLevel1to5((cfitRatio + mathRatio) / 2, 0),
+            normCol: 6
+        },
+        {
+            group: "Intelegensi",
+            no: 5,
+            name: "Fleksibilitas Berpikir",
+            desc: "Kemampuan individu dalam menyesuaikan diri dari pemikiran yang satu ke pemikiran yang lain.",
+            level: toLevel1to5((cfitRatio + logicRatio) / 2, (d.I || 0) * 0.1),
+            normCol: 6
+        },
+        {
+            group: "Intelegensi",
+            no: 6,
+            name: "Kemampuan Berpikir Kritis",
+            desc: "Kemampuan menganalisis atau menelaah suatu ide maupun gagasan setelah memahami suatu ide atau gagasan tersebut.",
+            level: toLevel1to5((logicRatio + mathRatio) / 2, 0),
+            normCol: 7
+        },
+        // SIKAP KERJA
+        {
+            group: "Sikap Kerja",
+            no: 1,
+            name: "Kerjasama",
+            desc: "Kemampuan untuk bekerja dalam kelompok dan berpartisipasi dalam pencapaian tujuan kelompok.",
+            level: toLevel1to5(((k.S || 0) + (d.S || 0) + (d.I || 0)) / 6, 0),
+            normCol: 7
+        },
+        {
+            group: "Sikap Kerja",
+            no: 2,
+            name: "Sistematika Kerja",
+            desc: "Kemampuan untuk bekerja secara terencana, sistematis, teratur dan menunjukkan prestasi secara kontinu.",
+            level: toLevel1to5(((k.O || 0) + (d.C || 0)) / 5, mathRatio * 0.4),
+            normCol: 6
+        },
+        {
+            group: "Sikap Kerja",
+            no: 3,
+            name: "Inisiatif",
+            desc: "Usaha secara aktif untuk memulai sesuatu kegiatan guna mencari penyelesaian terhadap masalah yang dihadapi.",
+            level: toLevel1to5(((k.A || 0) + (d.D || 0)) / 5, 0),
+            normCol: 7
+        },
+        {
+            group: "Sikap Kerja",
+            no: 4,
+            name: "Komitmen Kerja",
+            desc: "Kemampuan berkomitmen untuk mencapai hasil terbaik.",
+            level: toLevel1to5(((k.A || 0) + (k.O || 0)) / 5, 0.2),
+            normCol: 6
+        },
+        {
+            group: "Sikap Kerja",
+            no: 5,
+            name: "Ketekunan",
+            desc: "Kemampuan untuk bertahan di tengah tekanan dan kesulitan yang ada.",
+            level: toLevel1to5(((k.O || 0) + (d.S || 0)) / 5, isFailed ? -1.5 : 0.2),
+            normCol: 5
+        },
+        // KEPRIBADIAN
+        {
+            group: "Kepribadian",
+            no: 1,
+            name: "Kepercayaan Diri",
+            desc: "Keyakinan terhadap kemampuan diri sendiri dalam menghadapi tugas, tantangan, maupun interaksi sosial.",
+            level: toLevel1to5(((d.D || 0) + (d.I || 0) + (k.L || 0)) / 6, 0),
+            normCol: 6
+        },
+        {
+            group: "Kepribadian",
+            no: 2,
+            name: "Stabilitas Emosi",
+            desc: "Kemampuan mengendalikan emosi dan menjaga ketenangan saat menghadapi tekanan atau situasi dinamis.",
+            level: toLevel1to5(((d.S || 0) + (d.C || 0)) / 5, isFailed ? -1.5 : 0.2),
+            normCol: 6
+        },
+        {
+            group: "Kepribadian",
+            no: 3,
+            name: "Penyesuaian Diri",
+            desc: "Kemampuan beradaptasi dengan lingkungan, aturan, maupun perubahan ritme kerja secara wajar.",
+            level: toLevel1to5(((d.S || 0) + (d.I || 0) + (k.S || 0)) / 6, 0),
+            normCol: 6
+        },
+        {
+            group: "Kepribadian",
+            no: 4,
+            name: "Pengambil Keputusan",
+            desc: "Kemampuan menentukan pilihan atau tindakan secara tegas dan terukur berdasarkan informasi yang ada.",
+            level: toLevel1to5(((k.L || 0) + (d.D || 0)) / 5, logicRatio * 0.3),
+            normCol: 6
+        },
+        {
+            group: "Kepribadian",
+            no: 5,
+            name: "Motivasi Memimpin",
+            desc: "Dorongan untuk mengarahkan, membimbing, serta menggerakkan orang lain dalam mencapai sasaran kerja.",
+            level: toLevel1to5(((k.L || 0) + (d.D || 0) + (k.A || 0)) / 6, 0),
+            normCol: 6
+        }
+    ];
+
+    const avgScore = items.length
+        ? (items.reduce((acc, it) => acc + it.level, 0) / items.length).toFixed(2)
+        : "0.00";
+
+    const sel = evaluateSelectionByIQ(record.iqScore, isFailed);
+    const avgNum = Number(avgScore);
+    const recText = (!isFailed && avgNum >= 3.2 && sel.label !== "Tidak Lolos")
+        ? "Disarankan"
+        : (sel.label === "Dapat Dipertimbangkan" ? "Dipertimbangkan" : "Tidak disarankan");
+
+    const needsDevelopment = items.filter(it => it.level <= 2).map(it => it.name);
+    const sufficientAspects = items.filter(it => it.level >= 3).map(it => it.name);
+
+    const potensiList = [];
+    if ((k.A || 0) >= 2 || (d.D || 0) >= 2) potensiList.push("Berorientasi pada pencapaian target & hasil kerja");
+    if ((k.O || 0) >= 2 || (d.C || 0) >= 2) potensiList.push("Cenderung teliti, rapi, dan mengikuti prosedur kerja");
+    if ((k.L || 0) >= 2) potensiList.push("Memiliki kecenderungan kepemimpinan & koordinasi tim");
+    if ((k.S || 0) >= 2 || (d.S || 0) >= 2 || (d.I || 0) >= 2) potensiList.push("Mampu menjaga relasi kerja dan komunikasi dalam tim");
+    if (potensiList.length === 0) potensiList.push("Perlu pendampingan dan pengarahan terstruktur untuk mengoptimalkan potensi kerja");
+
+    return {
+        items,
+        avgScore,
+        recText,
+        needsDevelopment: needsDevelopment.length > 0 ? needsDevelopment : ["Tidak ada aspek kritis yang perlu dikoreksi mendesak"],
+        sufficientAspects: sufficientAspects.length > 0 ? sufficientAspects : ["Perlu peningkatan konsistensi pada seluruh aspek"],
+        potensiList
+    };
+}
+
+function renderPsychogramTableRows(items) {
+    const groups = ["Intelegensi", "Sikap Kerja", "Kepribadian"];
+    let html = "";
+
+    groups.forEach(groupName => {
+        const groupItems = items.filter(x => x.group === groupName);
+        html += `
+            <tr style="background:#f1f5f9;">
+                <td colspan="13" style="padding:6px 10px; border:1px solid #334155; font-weight:700; font-size:12px; color:#0f172a;">
+                    ${groupName}
+                </td>
+            </tr>
+        `;
+
+        groupItems.forEach(it => {
+            // 10 kolom skala (1..10) dipetakan ke level 1..5:
+            // level 1 -> col 2 | level 2 -> col 3 | level 3 -> col 5 | level 4 -> col 8 | level 5 -> col 10
+            const markColMap = { 1: 2, 2: 3, 3: 5, 4: 8, 5: 10 };
+            const markCol = markColMap[it.level] || 5;
+
+            let scaleCells = "";
+            for (let col = 1; col <= 10; col++) {
+                const isMark = col === markCol;
+                const isNorm = col === it.normCol;
+                const bg = isNorm ? "#cbd5e1" : "#ffffff";
+                const markTxt = isMark ? `<strong style="color:#0f172a; font-size:11px;">V</strong>` : "";
+                scaleCells += `<td style="width:22px; text-align:center; border:1px solid #334155; background:${bg}; padding:4px 2px;">${markTxt}</td>`;
+            }
+
+            html += `
+                <tr>
+                    <td style="width:24px; text-align:center; border:1px solid #334155; padding:6px 4px; font-size:11px; vertical-align:top;">${it.no}.</td>
+                    <td style="border:1px solid #334155; padding:6px 8px; font-size:11px; line-height:1.35; vertical-align:top;">
+                        <div style="font-weight:700; color:#0f172a; margin-bottom:2px;">${it.name}</div>
+                        <div style="color:#334155; font-size:10px;">${it.desc}</div>
+                    </td>
+                    ${scaleCells}
+                </tr>
+            `;
+        });
+    });
+
+    return html;
+}
+
 async function exportCodeReportPDF(code) {
     const codes = await getTestCodes();
     const record = codes.find(c => c.code === code);
@@ -1182,6 +1413,7 @@ async function exportCodeReportPDF(code) {
     const isFailed = record.status === "failed";
     const sel = evaluateSelectionByIQ(record.iqScore, isFailed);
     const statusBadgeColor = sel.label === "Lolos" ? "#15803d" : (sel.label === "Dapat Dipertimbangkan" ? "#ca8a04" : "#dc2626");
+    const psycho = buildPsychogramAssessment(record);
 
     buildChartsForPDF(record, branding.primaryColor);
     await new Promise(resolve => setTimeout(resolve, 250));
@@ -1191,10 +1423,9 @@ async function exportCodeReportPDF(code) {
 
     const capturesHtml = (record.captures && record.captures.length > 0)
         ? record.captures.map(c => `
-            <div style="border:1px solid #cbd5e1; border-radius:6px; padding:5px; width:145px; text-align:center; background:#f8fafc;">
-                <img src="${c.img}" style="width:132px; height:96px; object-fit:cover; border-radius:4px;">
-                <div style="font-size:10px; font-weight:bold; margin-top:4px; color:#1e293b;">${c.label}</div>
-                <div style="font-size:9px; color:#64748b;">${c.time}</div>
+            <div style="border:1px solid #cbd5e1; border-radius:6px; padding:6px; width:215px; text-align:center; background:#f8fafc;">
+                <img src="${c.img}" style="width:200px; height:140px; object-fit:cover; border-radius:4px; transform:scaleX(-1);">
+                <div style="font-size:10px; font-weight:bold; margin-top:5px; color:#0f172a;">${c.time} (${c.label})</div>
             </div>
         `).join("")
         : `<p style="font-size:12px; color:#64748b;">Tidak ada tangkapan kamera tersimpan.</p>`;
@@ -1202,122 +1433,182 @@ async function exportCodeReportPDF(code) {
     const subtestRowsHtml = (record.subtestHistory && record.subtestHistory.length > 0)
         ? record.subtestHistory.map((s, idx) => `
             <tr>
-                <td style="padding:6px 8px; border:1px solid #e2e8f0;">${idx + 1}</td>
-                <td style="padding:6px 8px; border:1px solid #e2e8f0;"><strong>${s.name}</strong></td>
-                <td style="padding:6px 8px; border:1px solid #e2e8f0;">${s.start}</td>
-                <td style="padding:6px 8px; border:1px solid #e2e8f0;">${s.end}</td>
-                <td style="padding:6px 8px; border:1px solid #e2e8f0;">${s.duration}</td>
+                <td style="padding:6px 8px; border:1px solid #cbd5e1;">${idx + 1}</td>
+                <td style="padding:6px 8px; border:1px solid #cbd5e1;"><strong>${s.name}</strong></td>
+                <td style="padding:6px 8px; border:1px solid #cbd5e1;">${s.start}</td>
+                <td style="padding:6px 8px; border:1px solid #cbd5e1;">${s.end}</td>
+                <td style="padding:6px 8px; border:1px solid #cbd5e1;">${s.duration}</td>
             </tr>
         `).join("")
-        : `<tr><td colspan="5" style="padding:8px; border:1px solid #e2e8f0; text-align:center; color:#64748b;">Belum ada riwayat subtes</td></tr>`;
+        : `<tr><td colspan="5" style="padding:8px; border:1px solid #cbd5e1; text-align:center; color:#64748b;">Belum ada riwayat subtes</td></tr>`;
 
     const logsHtml = (record.testLogs && record.testLogs.length > 0)
-        ? record.testLogs.map(l => `<li style="margin-bottom:4px;"><strong>${l.time}:</strong> ${l.event}</li>`).join("")
+        ? record.testLogs.map(l => {
+            const isWarning = /pelanggaran|diskualifikasi|keluar|pindah|gelap|blokir|screenshot/i.test(l.event);
+            const colorStyle = isWarning ? "color:#dc2626; font-weight:600;" : "color:#1e293b;";
+            return `<li style="margin-bottom:5px; ${colorStyle}">${l.time} : ${l.event}</li>`;
+        }).join("")
         : `<li>Tidak ada catatan log aktivitas.</li>`;
 
+    const devBullets = psycho.needsDevelopment.map(x => `<li style="margin-bottom:3px;">${x}</li>`).join("");
+    const sufBullets = psycho.sufficientAspects.map(x => `<li style="margin-bottom:3px;">${x}</li>`).join("");
+    const potBullets = psycho.potensiList.map(x => `<li style="margin-bottom:3px;">${x}</li>`).join("");
+
     const reportHtml = `
-        <div style="font-family: 'Segoe UI', Arial, sans-serif; padding: 26px; color: #1e293b; width: 760px; background: #ffffff;">
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom: 3px solid ${branding.primaryColor}; padding-bottom: 14px; margin-bottom: 18px;">
-                <div style="display:flex; align-items:center; gap:12px;">
-                    ${branding.logoDataUrl ? `<img src="${branding.logoDataUrl}" style="max-height:52px; max-width:130px;">` : ""}
+        <div style="font-family: 'Segoe UI', Arial, sans-serif; margin: 0; padding: 18px 22px; color: #0f172a; width: 750px; background: #ffffff; box-sizing: border-box;">
+            <!-- HEADER HALAMAN 1 -->
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom: 3px solid ${branding.primaryColor}; padding-bottom: 10px; margin-bottom: 14px;">
+                <div style="display:flex; align-items:center; gap:10px;">
+                    ${branding.logoDataUrl ? `<img src="${branding.logoDataUrl}" style="max-height:44px; max-width:110px; object-fit:contain;">` : ""}
                     <div>
-                        <h2 style="margin:0; color:#0f172a; font-size:19px;">${branding.companyName}</h2>
-                        <p style="margin:2px 0 0; font-size:11px; color:#64748b;">Laporan Hasil Psikotes (CFIT • Logika • Matematika • Kostick • DISC)</p>
+                        <h2 style="margin:0; color:#0f172a; font-size:17px;">${branding.companyName}</h2>
+                        <p style="margin:2px 0 0; font-size:10px; color:#64748b;">Laporan Hasil Pemeriksaan Psikologi (CFIT • Logika • Matematika • Kostick • DISC)</p>
                     </div>
                 </div>
                 <div style="text-align:right;">
-                    <span style="background:${statusBadgeColor}; color:#fff; padding:5px 12px; border-radius:20px; font-size:10px; font-weight:bold;">SELEKSI: ${sel.label.toUpperCase()}</span>
-                    <p style="margin:5px 0 0; font-size:11px; color:#64748b;">Kode: <strong>${record.code}</strong> • HRD: <strong>${record.createdBy || "-"}</strong></p>
+                    <span style="background:${statusBadgeColor}; color:#fff; padding:4px 10px; border-radius:20px; font-size:10px; font-weight:bold;">SELEKSI: ${sel.label.toUpperCase()}</span>
+                    <p style="margin:4px 0 0; font-size:10px; color:#475569;">Kode: <strong>${record.code}</strong> • HRD: <strong>${record.createdBy || "-"}</strong></p>
                 </div>
             </div>
 
-            <h3 style="font-size:14px; border-left:4px solid ${branding.primaryColor}; padding-left:10px; margin:0 0 8px;">1. Biodata Kandidat</h3>
-            <table style="width:100%; border-collapse:collapse; margin-bottom:16px; font-size:12px;">
+            <!-- 1. BIODATA -->
+            <h3 style="font-size:13px; border-left:4px solid ${branding.primaryColor}; padding-left:8px; margin:0 0 8px;">1. Biodata Kandidat</h3>
+            <table style="width:100%; border-collapse:collapse; margin-bottom:14px; font-size:11px;">
                 <tr>
-                    <td style="padding:6px 8px; background:#f8fafc; border:1px solid #e2e8f0; width:22%;"><strong>Nama Lengkap</strong></td>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0; width:28%;">${candidateDisplay}</td>
-                    <td style="padding:6px 8px; background:#f8fafc; border:1px solid #e2e8f0; width:22%;"><strong>Posisi Dilamar</strong></td>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0; width:28%;">${record.position}</td>
+                    <td style="padding:5px 8px; background:#f8fafc; border:1px solid #cbd5e1; width:20%;"><strong>Nama Lengkap</strong></td>
+                    <td style="padding:5px 8px; border:1px solid #cbd5e1; width:30%;">${candidateDisplay}</td>
+                    <td style="padding:5px 8px; background:#f8fafc; border:1px solid #cbd5e1; width:20%;"><strong>Posisi Dilamar</strong></td>
+                    <td style="padding:5px 8px; border:1px solid #cbd5e1; width:30%;">${record.position}</td>
                 </tr>
                 <tr>
-                    <td style="padding:6px 8px; background:#f8fafc; border:1px solid #e2e8f0;"><strong>No. HP / WA</strong></td>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0;">${bio.phone || "-"}</td>
-                    <td style="padding:6px 8px; background:#f8fafc; border:1px solid #e2e8f0;"><strong>Email</strong></td>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0;">${bio.email || "-"}</td>
+                    <td style="padding:5px 8px; background:#f8fafc; border:1px solid #cbd5e1;"><strong>No. HP / WA</strong></td>
+                    <td style="padding:5px 8px; border:1px solid #cbd5e1;">${bio.phone || "-"}</td>
+                    <td style="padding:5px 8px; background:#f8fafc; border:1px solid #cbd5e1;"><strong>Email</strong></td>
+                    <td style="padding:5px 8px; border:1px solid #cbd5e1;">${bio.email || "-"}</td>
                 </tr>
                 <tr>
-                    <td style="padding:6px 8px; background:#f8fafc; border:1px solid #e2e8f0;"><strong>Pendidikan</strong></td>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0;">${bio.education || "-"}</td>
-                    <td style="padding:6px 8px; background:#f8fafc; border:1px solid #e2e8f0;"><strong>Keterangan</strong></td>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0;">${record.notes}</td>
+                    <td style="padding:5px 8px; background:#f8fafc; border:1px solid #cbd5e1;"><strong>Pendidikan</strong></td>
+                    <td style="padding:5px 8px; border:1px solid #cbd5e1;">${bio.education || "-"}</td>
+                    <td style="padding:5px 8px; background:#f8fafc; border:1px solid #cbd5e1;"><strong>Keterangan</strong></td>
+                    <td style="padding:5px 8px; border:1px solid #cbd5e1;">${record.notes}</td>
                 </tr>
             </table>
 
-            <h3 style="font-size:14px; border-left:4px solid ${branding.primaryColor}; padding-left:10px; margin:0 0 8px;">2. Ringkasan Hasil Alat Tes & Seleksi IQ</h3>
-            <table style="width:100%; border-collapse:collapse; margin-bottom:16px; font-size:12px;">
-                <tr style="background:#f8fafc;">
-                    <th style="padding:6px 8px; border:1px solid #e2e8f0; text-align:left;">Alat Tes</th>
-                    <th style="padding:6px 8px; border:1px solid #e2e8f0; text-align:left;">Skor / Klasifikasi</th>
-                    <th style="padding:6px 8px; border:1px solid #e2e8f0; text-align:left;">Interpretasi Singkat</th>
-                </tr>
-                <tr>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0;"><strong>CFIT & Estimasi IQ</strong></td>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0;">IQ ${record.iqScore ?? "-"} (CFIT: ${record.cfitScore || "-"})</td>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0;">${record.iqClass || "-"} • Seleksi: <strong>${sel.label}</strong></td>
-                </tr>
-                <tr>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0;"><strong>Logika & Matematika</strong></td>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0;">Logika: ${record.logicScore || "-"} | Mat: ${record.mathScore || "-"}</td>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0;">Penalaran analitis & ketelitian data</td>
-                </tr>
-                <tr>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0;"><strong>Kostick (Gaya Kerja)</strong></td>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0;">Dominan: ${record.kostickDetail || "-"}</td>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0;">L: ${record.kostickScores?.L ?? 0} | O: ${record.kostickScores?.O ?? 0} | A: ${record.kostickScores?.A ?? 0} | S: ${record.kostickScores?.S ?? 0}</td>
-                </tr>
-                <tr>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0;"><strong>DISC Profile</strong></td>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0;">Dominan: ${record.discDetail || "-"}</td>
-                    <td style="padding:6px 8px; border:1px solid #e2e8f0;">D: ${record.discScores?.D ?? 0} | I: ${record.discScores?.I ?? 0} | S: ${record.discScores?.S ?? 0} | C: ${record.discScores?.C ?? 0}</td>
-                </tr>
-            </table>
-
-            <h3 style="font-size:14px; border-left:4px solid ${branding.primaryColor}; padding-left:10px; margin:0 0 8px;">3. Grafik Profil DISC & Faktor Kostick</h3>
-            <div style="display:flex; gap:12px; margin-bottom:18px;">
-                <div style="flex:1; border:1px solid #e2e8f0; border-radius:8px; padding:6px; text-align:center;">
-                    <img src="${discImgUrl}" style="width:100%; height:195px; object-fit:contain;">
+            <!-- 2. SUMMARY PSIKOTEST -->
+            <h3 style="font-size:13px; border-left:4px solid ${branding.primaryColor}; padding-left:8px; margin:0 0 8px;">2. Summary Psikotest</h3>
+            <div style="border:1px solid #cbd5e1; border-radius:8px; padding:12px 14px; margin-bottom:14px; background:#ffffff; font-size:11px; line-height:1.45;">
+                <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; border-bottom:1px solid #e2e8f0; padding-bottom:8px; margin-bottom:10px;">
+                    <div><strong>Skor Rata-Rata :</strong> ${psycho.avgScore} ( ${psycho.recText} )</div>
+                    <div><strong>Nilai IQ :</strong> ${record.iqScore ?? "-"} (${record.iqClass || "-"})</div>
+                    <div><strong>Ringkasan :</strong> ${record.resultSummary}</div>
                 </div>
-                <div style="flex:1; border:1px solid #e2e8f0; border-radius:8px; padding:6px; text-align:center;">
-                    <img src="${aspectsImgUrl}" style="width:100%; height:195px; object-fit:contain;">
+
+                <div style="margin-bottom:8px;">
+                    <div style="font-weight:700; color:#0f172a; margin-bottom:3px;">Aspek Yang Perlu Dikembangkan</div>
+                    <ul style="margin:0; padding-left:18px; color:#334155;">${devBullets}</ul>
+                </div>
+
+                <div style="margin-bottom:8px;">
+                    <div style="font-weight:700; color:#0f172a; margin-bottom:3px;">Aspek Yang Cukup</div>
+                    <ul style="margin:0; padding-left:18px; color:#334155;">${sufBullets}</ul>
+                </div>
+
+                <div>
+                    <div style="font-weight:700; color:#0f172a; margin-bottom:3px;">Potensi</div>
+                    <ul style="margin:0; padding-left:18px; color:#334155;">${potBullets}</ul>
                 </div>
             </div>
 
-            <h3 style="font-size:14px; border-left:4px solid ${branding.primaryColor}; padding-left:10px; margin:0 0 8px;">4. Histori Pengerjaan Subtes</h3>
-            <table style="width:100%; border-collapse:collapse; margin-bottom:16px; font-size:11px;">
-                <thead>
-                    <tr style="background:#f8fafc;">
-                        <th style="padding:6px 8px; border:1px solid #e2e8f0; text-align:left;">#</th>
-                        <th style="padding:6px 8px; border:1px solid #e2e8f0; text-align:left;">Nama Subtes</th>
-                        <th style="padding:6px 8px; border:1px solid #e2e8f0; text-align:left;">Mulai</th>
-                        <th style="padding:6px 8px; border:1px solid #e2e8f0; text-align:left;">Selesai</th>
-                        <th style="padding:6px 8px; border:1px solid #e2e8f0; text-align:left;">Durasi</th>
-                    </tr>
-                </thead>
-                <tbody>${subtestRowsHtml}</tbody>
-            </table>
-
-            <h3 style="font-size:14px; border-left:4px solid ${branding.primaryColor}; padding-left:10px; margin:0 0 8px;">5. Foto Pelaksanaan (Webcam Proctoring)</h3>
-            <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px;">
-                ${capturesHtml}
+            <!-- 3. GRAFIK PROFIL DISC & KOSTICK -->
+            <h3 style="font-size:13px; border-left:4px solid ${branding.primaryColor}; padding-left:8px; margin:0 0 8px;">3. Grafik Profil DISC & Faktor Kostick</h3>
+            <div style="display:flex; gap:10px; margin-bottom:14px;">
+                <div style="flex:1; border:1px solid #cbd5e1; border-radius:6px; padding:6px; text-align:center;">
+                    <img src="${discImgUrl}" style="width:100%; height:175px; object-fit:contain;">
+                </div>
+                <div style="flex:1; border:1px solid #cbd5e1; border-radius:6px; padding:6px; text-align:center;">
+                    <img src="${aspectsImgUrl}" style="width:100%; height:175px; object-fit:contain;">
+                </div>
             </div>
 
-            <h3 style="font-size:14px; border-left:4px solid ${branding.primaryColor}; padding-left:10px; margin:0 0 6px;">6. Test Log Aktivitas</h3>
-            <ul style="font-size:11px; color:#334155; padding-left:18px; margin:0 0 16px;">
-                ${logsHtml}
-            </ul>
+            <!-- HALAMAN BARU: PSIKOGRAM HASIL PEMERIKSAAN PSIKOLOGI -->
+            <div style="page-break-before: always; padding-top: 4px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #334155; padding-bottom:6px; margin-bottom:10px;">
+                    ${branding.logoDataUrl ? `<img src="${branding.logoDataUrl}" style="max-height:36px; max-width:95px; object-fit:contain;">` : `<strong style="font-size:12px;">${branding.companyName}</strong>`}
+                    <span style="font-size:11px; font-weight:600; color:#475569;">${candidateDisplay} • ${bio.phone || "-"}</span>
+                </div>
 
-            <div style="border-top:1px solid #e2e8f0; padding-top:8px; font-size:10px; color:#94a3b8; text-align:center;">
-                Dokumen Rahasia HRD — Dihasilkan otomatis oleh ${branding.companyName}.
+                <h3 style="text-align:center; font-size:15px; letter-spacing:0.4px; margin:6px 0 12px; color:#0f172a;">PSIKOGRAM HASIL PEMERIKSAAN PSIKOLOGI</h3>
+
+                <table style="width:100%; border-collapse:collapse; margin-bottom:14px;">
+                    <thead>
+                        <tr>
+                            <th rowspan="3" colspan="2" style="border:1px solid #334155; background:#f8fafc; font-size:11px; padding:6px;">ASPEK PSIKOLOGIS</th>
+                            <th colspan="10" style="border:1px solid #334155; background:#f8fafc; font-size:11px; padding:5px;">KATEGORI PENILAIAN</th>
+                        </tr>
+                        <tr style="font-size:10px; background:#f8fafc;">
+                            <th style="border:1px solid #334155; padding:3px;">SK</th>
+                            <th colspan="2" style="border:1px solid #334155; padding:3px;">K</th>
+                            <th colspan="4" style="border:1px solid #334155; padding:3px;">C</th>
+                            <th colspan="2" style="border:1px solid #334155; padding:3px;">B</th>
+                            <th style="border:1px solid #334155; padding:3px;">SB</th>
+                        </tr>
+                        <tr style="font-size:10px; background:#f8fafc;">
+                            <th style="border:1px solid #334155; padding:3px;">1</th>
+                            <th colspan="2" style="border:1px solid #334155; padding:3px;">2</th>
+                            <th colspan="4" style="border:1px solid #334155; padding:3px;">3</th>
+                            <th colspan="2" style="border:1px solid #334155; padding:3px;">4</th>
+                            <th style="border:1px solid #334155; padding:3px;">5</th>
+                        </tr>
+                        <tr style="font-size:9px; background:#e2e8f0;">
+                            <th colspan="2" style="border:1px solid #334155; padding:3px; text-align:left;">Keterangan: V = Skor Kandidat | Area Abu-Abu = Standar Acuan</th>
+                            <th style="border:1px solid #334155; padding:3px;">1</th>
+                            <th style="border:1px solid #334155; padding:3px;">2</th>
+                            <th style="border:1px solid #334155; padding:3px;">3</th>
+                            <th style="border:1px solid #334155; padding:3px;">4</th>
+                            <th style="border:1px solid #334155; padding:3px;">5</th>
+                            <th style="border:1px solid #334155; padding:3px;">6</th>
+                            <th style="border:1px solid #334155; padding:3px;">7</th>
+                            <th style="border:1px solid #334155; padding:3px;">8</th>
+                            <th style="border:1px solid #334155; padding:3px;">9</th>
+                            <th style="border:1px solid #334155; padding:3px;">10</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${renderPsychogramTableRows(psycho.items)}
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- HALAMAN BARU: HISTORI SUBTES, FOTO PELAKSANAAN & TEST LOG -->
+            <div style="page-break-before: always; padding-top: 4px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #334155; padding-bottom:6px; margin-bottom:12px;">
+                    ${branding.logoDataUrl ? `<img src="${branding.logoDataUrl}" style="max-height:36px; max-width:95px; object-fit:contain;">` : `<strong style="font-size:12px;">${branding.companyName}</strong>`}
+                    <span style="font-size:11px; font-weight:600; color:#475569;">${candidateDisplay} • ${bio.phone || "-"}</span>
+                </div>
+
+                <h3 style="font-size:14px; margin:0 0 8px; color:#0f172a;">Histori Pengerjaan Subtes</h3>
+                <table style="width:100%; border-collapse:collapse; margin-bottom:16px; font-size:11px;">
+                    <thead>
+                        <tr style="background:#f8fafc;">
+                            <th style="padding:6px 8px; border:1px solid #cbd5e1; text-align:left;">#</th>
+                            <th style="padding:6px 8px; border:1px solid #cbd5e1; text-align:left;">Nama Subtes</th>
+                            <th style="padding:6px 8px; border:1px solid #cbd5e1; text-align:left;">Mulai</th>
+                            <th style="padding:6px 8px; border:1px solid #cbd5e1; text-align:left;">Selesai</th>
+                            <th style="padding:6px 8px; border:1px solid #cbd5e1; text-align:left;">Durasi</th>
+                        </tr>
+                    </thead>
+                    <tbody>${subtestRowsHtml}</tbody>
+                </table>
+
+                <h3 style="font-size:14px; margin:0 0 8px; color:#0f172a;">Foto Pelaksanaan</h3>
+                <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:18px;">
+                    ${capturesHtml}
+                </div>
+
+                <h3 style="font-size:14px; margin:0 0 8px; color:#0f172a;">Test Log</h3>
+                <ul style="font-size:11px; padding-left:18px; margin:0 0 14px; line-height:1.5;">
+                    ${logsHtml}
+                </ul>
             </div>
         </div>
     `;
@@ -1328,10 +1619,10 @@ async function exportCodeReportPDF(code) {
     wrapper.appendChild(tempContainer);
 
     const opt = {
-        margin: 0.25,
+        margin: [0.25, 0.25, 0.25, 0.25],
         filename: `Laporan_Psikotes_${candidateDisplay.replace(/\s+/g, "_")}_${record.code}.pdf`,
         image: { type: "jpeg", quality: 0.95 },
-        html2canvas: { scale: 2, useCORS: true },
+        html2canvas: { scale: 2, useCORS: true, scrollX: 0, scrollY: 0 },
         jsPDF: { unit: "in", format: "a4", orientation: "portrait" }
     };
 
@@ -1339,7 +1630,6 @@ async function exportCodeReportPDF(code) {
         wrapper.removeChild(tempContainer);
     });
 }
-
 // ==========================================
 // 9. KUSTOMISASI LOGO & LAYOUT WARNA (KHUSUS SUPER ADMIN)
 // ==========================================
