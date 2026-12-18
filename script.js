@@ -1024,7 +1024,15 @@ async function renderCodeHistory() {
 
     const codes = await getTestCodes();
     populateFilterDropdowns(codes);
-
+    const latestShotRecord = codes.find(c => (c.screenshotAttempts || 0) > 0 && c.status === "ongoing");
+    if (latestShotRecord) {
+        showHRDScreenshotAlertBanner(
+            latestShotRecord,
+            latestShotRecord.screenshotAttempts,
+            latestShotRecord.lastScreenshotAt || "Terbaru",
+            "Terdeteksi saat ujian berlangsung"
+        );
+    }
     const searchQuery = (document.getElementById("search-results-input")?.value || "").trim().toLowerCase();
     const posFilter = document.getElementById("filter-position-select")?.value || "ALL";
     const recFilter = document.getElementById("filter-recruiter-select")?.value || "ALL";
@@ -1888,7 +1896,76 @@ function startCameraMonitoring() {
         }
     }, 1000);
 }
+async function recordScreenshotAttempt(detailReason = "Percobaan tangkap layar / screenshot") {
+    if (!isTestActive || isDisqualified) return;
 
+    const nowText = new Date().toLocaleTimeString("id-ID");
+    const logEvent = `Percobaan screenshot: ${detailReason}`;
+
+    addTestLog(logEvent);
+
+    const codeStr = activeTestCodeObj ? activeTestCodeObj.code : "-";
+    await recordAccessLog(candidateName || "Kandidat", codeStr, logEvent);
+
+    if (activeTestCodeObj) {
+        const codes = await getTestCodes();
+        const idx = codes.findIndex(c => c.code === activeTestCodeObj.code);
+        if (idx !== -1) {
+            const prevCount = codes[idx].screenshotAttempts || 0;
+            const nextCount = prevCount + 1;
+            codes[idx] = {
+                ...codes[idx],
+                screenshotAttempts: nextCount,
+                lastScreenshotAt: `${nowText} (${detailReason})`,
+                testLogs: testLogs
+            };
+            await saveTestCodes(codes);
+            showHRDScreenshotAlertBanner(codes[idx], nextCount, nowText, detailReason);
+        }
+    }
+}
+
+function showHRDScreenshotAlertBanner(record, count, timeText, reason) {
+    const dashScreen = document.getElementById("hrd-dashboard-screen");
+    if (!dashScreen || dashScreen.classList.contains("hidden")) return;
+
+    let banner = document.getElementById("hrd-screenshot-alert-banner");
+    if (!banner) {
+        banner = document.createElement("div");
+        banner.id = "hrd-screenshot-alert-banner";
+        banner.style.cssText = [
+            "position:fixed",
+            "top:16px",
+            "right:16px",
+            "max-width:380px",
+            "background:#fef2f2",
+            "border:1px solid #ef4444",
+            "border-left:5px solid #dc2626",
+            "color:#7f1d1d",
+            "padding:12px 14px",
+            "border-radius:10px",
+            "box-shadow:0 10px 25px rgba(0,0,0,0.15)",
+            "z-index:10001",
+            "font-size:12px"
+        ].join(";");
+        document.body.appendChild(banner);
+    }
+
+    const nama = record.actualCandidateName || record.targetName || "Kandidat";
+    banner.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+            <div>
+                <div style="font-weight:700; font-size:13px; color:#b91c1c; margin-bottom:3px;">
+                    ⚠️ Notifikasi Percobaan Screenshot
+                </div>
+                <div><strong>${nama}</strong> (${record.code} • ${record.position})</div>
+                <div style="margin-top:3px; color:#450a0a;">${reason} • Ke-${count} (${timeText})</div>
+                <div style="margin-top:4px; font-size:11px; color:#991b1b;">Tes tetap dilanjutkan & tercatat di Test Log.</div>
+            </div>
+            <button type="button" onclick="this.parentElement.parentElement.remove()" style="background:none; border:none; font-size:18px; line-height:1; cursor:pointer; color:#7f1d1d;">&times;</button>
+        </div>
+    `;
+}
 function activateAntiCheat() {
     document.addEventListener("visibilitychange", () => {
         if (document.hidden && isTestActive && !isDisqualified) {
@@ -1919,9 +1996,28 @@ function activateAntiCheat() {
     });
 
     document.addEventListener("keydown", e => {
-        if (isTestActive && (e.ctrlKey || e.altKey || e.metaKey || e.key === "F12")) {
+        if (!isTestActive || isDisqualified) return;
+
+        const isPrintScreen = e.key === "PrintScreen" || e.code === "PrintScreen";
+        const isWinSnip = (e.metaKey || e.key === "Meta") && e.shiftKey && ["s", "S"].includes(e.key);
+        const isMacShot = e.metaKey && e.shiftKey && ["3", "4", "5"].includes(e.key);
+
+        if (isPrintScreen || isWinSnip || isMacShot) {
+            e.preventDefault();
+            recordScreenshotAttempt(`Tombol/kombinasi tangkap layar (${e.key || "PrintScreen"})`);
+            return;
+        }
+
+        if (e.ctrlKey || e.altKey || e.metaKey || e.key === "F12") {
             e.preventDefault();
             addTestLog(`Shortcut/tombol diblokir (${e.key})`);
+        }
+    });
+
+    document.addEventListener("keyup", e => {
+        if (!isTestActive || isDisqualified) return;
+        if (e.key === "PrintScreen" || e.code === "PrintScreen") {
+            recordScreenshotAttempt("Tombol PrintScreen dilepas");
         }
     });
 }
