@@ -879,7 +879,7 @@ async function renderLoginHistory() {
 }
 
 // ==========================================
-// 6. SELEKSI OTOMATIS BERBASIS IQ & FILTER DASHBOARD
+// 6. SELEKSI OTOMATIS BERBASIS IQ, EXPIRED KODE & FILTER
 // ==========================================
 function evaluateSelectionByIQ(iqValue, isDisqualifiedFlag) {
     if (isDisqualifiedFlag) {
@@ -896,6 +896,26 @@ function evaluateSelectionByIQ(iqValue, isDisqualifiedFlag) {
         return { label: "Dapat Dipertimbangkan", cssClass: "sel-pertimbangkan" };
     }
     return { label: "Tidak Lolos", cssClass: "sel-fail" };
+}
+
+function isCodeExpired(item) {
+    if (!item || !item.expiresAt) return false;
+    const expMs = Date.parse(item.expiresAt);
+    if (Number.isNaN(expMs)) return false;
+    return Date.now() > expMs;
+}
+
+function formatExpiredLabel(isoValue) {
+    if (!isoValue) return "Tanpa batas waktu";
+    const dt = new Date(isoValue);
+    if (Number.isNaN(dt.getTime())) return isoValue;
+    return dt.toLocaleString("id-ID", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit"
+    });
 }
 
 function toISODateFromIDLocale(dateStr) {
@@ -942,6 +962,10 @@ function resetFilters() {
 async function generateTestCode() {
     const targetName = document.getElementById("target-candidate-name").value.trim() || "Kandidat Umum";
     const position = document.getElementById("target-position").value.trim() || "Staff / Umum";
+    const expiresAtInput = document.getElementById("target-expired-at")?.value || "";
+    const expiresAtIso = expiresAtInput ? new Date(expiresAtInput).toISOString() : "";
+    const expiresAtLabel = formatExpiredLabel(expiresAtInput);
+
     const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
     const creatorName = currentHRD ? currentHRD.name : "HRD";
 
@@ -963,6 +987,8 @@ async function generateTestCode() {
         createdByEmail: currentHRD ? currentHRD.email : "-",
         createdAt: nowText,
         createdIsoDate: isoDate,
+        expiresAt: expiresAtIso,
+        expiresAtLabel: expiresAtLabel,
         status: "unused",
         selectionStatus: "Menunggu Hasil",
         actualCandidateName: "",
@@ -980,19 +1006,26 @@ async function generateTestCode() {
         subtestHistory: [],
         testLogs: [],
         captures: [],
-        notes: "Belum dikerjakan"
+        notes: expiresAtIso ? `Belum dikerjakan (Batas: ${expiresAtLabel})` : "Belum dikerjakan"
     });
     await saveTestCodes(codes);
     await recordAccessLog(creatorName, currentHRD ? currentHRD.email : "-", `Generate kode tes ${newCode} (${position})`);
 
     document.getElementById("generated-result-box").classList.remove("hidden");
     document.getElementById("latest-code-display").innerText = newCode;
+    const expDisplayEl = document.getElementById("latest-expired-display");
+    if (expDisplayEl) {
+        expDisplayEl.innerText = expiresAtIso ? `Batas waktu kode: ${expiresAtLabel}` : "Batas waktu kode: Tanpa batas waktu";
+    }
     const linkEl = document.getElementById("latest-link-display");
     linkEl.innerText = inviteLink;
     linkEl.href = inviteLink;
 
     document.getElementById("target-candidate-name").value = "";
     document.getElementById("target-position").value = "";
+    if (document.getElementById("target-expired-at")) {
+        document.getElementById("target-expired-at").value = "";
+    }
     await renderCodeHistory();
 }
 
@@ -1024,6 +1057,7 @@ async function renderCodeHistory() {
 
     const codes = await getTestCodes();
     populateFilterDropdowns(codes);
+
     const latestShotRecord = codes.find(c => (c.screenshotAttempts || 0) > 0 && c.status === "ongoing");
     if (latestShotRecord) {
         showHRDScreenshotAlertBanner(
@@ -1033,6 +1067,7 @@ async function renderCodeHistory() {
             "Terdeteksi saat ujian berlangsung"
         );
     }
+
     const searchQuery = (document.getElementById("search-results-input")?.value || "").trim().toLowerCase();
     const posFilter = document.getElementById("filter-position-select")?.value || "ALL";
     const recFilter = document.getElementById("filter-recruiter-select")?.value || "ALL";
@@ -1069,7 +1104,8 @@ async function renderCodeHistory() {
         unused: `<span class="status-pill status-unused">Belum Dikerjakan</span>`,
         ongoing: `<span class="status-pill status-ongoing">Sedang Dikerjakan</span>`,
         completed: `<span class="status-pill status-completed">Sudah Dikerjakan</span>`,
-        failed: `<span class="status-pill status-failed">Gagal (Cheat)</span>`
+        failed: `<span class="status-pill status-failed">Gagal (Cheat)</span>`,
+        expired: `<span class="status-pill status-expired">Expired</span>`
     };
 
     tbody.innerHTML = filteredCodes.map(item => {
@@ -1079,11 +1115,16 @@ async function renderCodeHistory() {
             ? `<div class="table-thumb-group">${caps.map((c, idx) => `<img src="${c.img}" class="table-thumb" title="Klik untuk memperbesar: ${c.label} (${c.time})" onclick="openPhotoModal('${item.code}', ${idx})">`).join("")}</div>`
             : `<small class="muted">Belum ada foto</small>`;
 
-        const sel = (item.status === "completed" || item.status === "failed")
-            ? evaluateSelectionByIQ(item.iqScore, item.status === "failed")
-            : { label: "Belum Dikerjakan", cssClass: "sel-pending" };
+        const effectiveStatus = (item.status === "unused" && isCodeExpired(item)) ? "expired" : item.status;
+        const expInfo = item.expiresAt
+            ? `<br><small style="color:${effectiveStatus === "expired" ? "#b91c1c" : "#b45309"}; font-weight:600;">Exp: ${formatExpiredLabel(item.expiresAt)}</small>`
+            : "";
 
-        const canExportPdf = item.status === "completed" || item.status === "failed";
+        const sel = (effectiveStatus === "completed" || effectiveStatus === "failed")
+            ? evaluateSelectionByIQ(item.iqScore, effectiveStatus === "failed")
+            : { label: effectiveStatus === "expired" ? "Expired" : "Belum Dikerjakan", cssClass: "sel-pending" };
+
+        const canExportPdf = effectiveStatus === "completed" || effectiveStatus === "failed";
 
         return `
             <tr>
@@ -1091,16 +1132,17 @@ async function renderCodeHistory() {
                     <strong>${item.code}</strong><br>
                     <small style="color:var(--primary-color); font-weight:600;">HRD: ${item.createdBy || "-"}</small><br>
                     <small class="muted">${item.createdAt}</small>
+                    ${expInfo}
                 </td>
                 <td><strong>${displayName}</strong><br><small class="muted">Posisi: ${item.position}</small></td>
-                <td>${statusLabels[item.status] || statusLabels.unused}</td>
+                <td>${statusLabels[effectiveStatus] || statusLabels.unused}</td>
                 <td><span class="status-pill ${sel.cssClass}">${sel.label}</span></td>
                 <td><strong>${item.resultSummary}</strong></td>
                 <td>${thumbsHtml}</td>
                 <td><small>${item.notes}</small></td>
                 <td>
                     <div class="action-btn-group">
-                        ${item.status === "unused" ? `<button class="btn secondary small" onclick="copySpecificLink('${item.code}')">📋 Link</button>` : ""}
+                        ${effectiveStatus === "unused" ? `<button class="btn secondary small" onclick="copySpecificLink('${item.code}')">📋 Link</button>` : ""}
                         ${canExportPdf ? `<button class="btn pdf-btn small" onclick="exportCodeReportPDF('${item.code}')">📄 Simpan PDF</button>` : ""}
                         <button class="btn danger small" onclick="deleteCodeHistory('${item.code}')">Hapus</button>
                     </div>
@@ -1199,7 +1241,6 @@ function buildPsychogramAssessment(record) {
     };
 
     const items = [
-        // INTELEGENSI
         {
             group: "Intelegensi",
             no: 1,
@@ -1248,7 +1289,6 @@ function buildPsychogramAssessment(record) {
             level: toLevel1to5((logicRatio + mathRatio) / 2, 0),
             normCol: 7
         },
-        // SIKAP KERJA
         {
             group: "Sikap Kerja",
             no: 1,
@@ -1289,7 +1329,6 @@ function buildPsychogramAssessment(record) {
             level: toLevel1to5(((k.O || 0) + (d.S || 0)) / 5, isFailed ? -1.5 : 0.2),
             normCol: 5
         },
-        // KEPRIBADIAN
         {
             group: "Kepribadian",
             no: 1,
@@ -1377,8 +1416,6 @@ function renderPsychogramTableRows(items) {
         `;
 
         groupItems.forEach(it => {
-            // 10 kolom skala (1..10) dipetakan ke level 1..5:
-            // level 1 -> col 2 | level 2 -> col 3 | level 3 -> col 5 | level 4 -> col 8 | level 5 -> col 10
             const markColMap = { 1: 2, 2: 3, 3: 5, 4: 8, 5: 10 };
             const markCol = markColMap[it.level] || 5;
 
@@ -1638,6 +1675,7 @@ async function exportCodeReportPDF(code) {
         wrapper.removeChild(tempContainer);
     });
 }
+
 // ==========================================
 // 9. KUSTOMISASI LOGO & LAYOUT WARNA (KHUSUS SUPER ADMIN)
 // ==========================================
@@ -1762,14 +1800,26 @@ async function verifyCandidateCode() {
     }
 
     if (found.status !== "unused") {
-        feedback.innerText = `❌ Kode ${inputCode} sudah pernah digunakan (Status: ${found.status.toUpperCase()}).`;
+        feedback.innerText = `❌ Kode ${inputCode} sudah pernah digunakan atau tidak aktif (Status: ${found.status.toUpperCase()}).`;
+        feedback.style.color = "#dc2626";
+        setupArea.classList.add("hidden");
+        return;
+    }
+
+    if (isCodeExpired(found)) {
+        found.status = "expired";
+        found.notes = `Expired (${formatExpiredLabel(found.expiresAt)})`;
+        await saveTestCodes(codes);
+
+        feedback.innerText = `❌ Kode ${inputCode} sudah EXPIRED (Batas: ${formatExpiredLabel(found.expiresAt)}). Hubungi HRD untuk kode baru.`;
         feedback.style.color = "#dc2626";
         setupArea.classList.add("hidden");
         return;
     }
 
     activeTestCodeObj = found;
-    feedback.innerText = `✅ Kode Valid! Undangan untuk posisi: ${found.position} (HRD: ${found.createdBy || "-"})`;
+    const expNote = found.expiresAt ? ` • Batas: ${formatExpiredLabel(found.expiresAt)}` : "";
+    feedback.innerText = `✅ Kode Valid! Undangan untuk posisi: ${found.position} (HRD: ${found.createdBy || "-"})${expNote}`;
     feedback.style.color = "#15803d";
 
     document.getElementById("access-code-input").disabled = true;
@@ -1896,6 +1946,7 @@ function startCameraMonitoring() {
         }
     }, 1000);
 }
+
 async function recordScreenshotAttempt(detailReason = "Percobaan tangkap layar / screenshot") {
     if (!isTestActive || isDisqualified) return;
 
@@ -1966,6 +2017,7 @@ function showHRDScreenshotAlertBanner(record, count, timeText, reason) {
         </div>
     `;
 }
+
 function activateAntiCheat() {
     document.addEventListener("visibilitychange", () => {
         if (document.hidden && isTestActive && !isDisqualified) {
@@ -2084,6 +2136,11 @@ async function triggerDisqualification(reason) {
 document.getElementById("btn-start-test").addEventListener("click", () => {
     if (!activeTestCodeObj) {
         alert("Kode akses belum diverifikasi!");
+        return;
+    }
+
+    if (isCodeExpired(activeTestCodeObj)) {
+        alert(`Kode tes ${activeTestCodeObj.code} sudah expired pada ${formatExpiredLabel(activeTestCodeObj.expiresAt)}. Silakan hubungi HRD.`);
         return;
     }
 

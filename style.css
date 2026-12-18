@@ -152,6 +152,7 @@ input[type="text"],
 input[type="email"],
 input[type="password"],
 input[type="date"],
+input[type="datetime-local"],
 select {
     width: 100%;
     padding: 10px 13px;
@@ -347,7 +348,7 @@ select:focus {
 
 .generate-row {
     display: grid;
-    grid-template-columns: 1fr 1fr auto;
+    grid-template-columns: 1fr 1fr 220px auto;
     gap: 12px;
     margin-top: 15px;
 }
@@ -517,6 +518,7 @@ select:focus {
 .status-ongoing { background: #fef3c7; color: #b45309; }
 .status-completed { background: #dcfce7; color: #15803d; }
 .status-failed { background: #fee2e2; color: #b91c1c; }
+.status-expired { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
 .status-pending { background: #ffedd5; color: #c2410c; border: 1px solid #fdba74; }
 
 .tab-notif-pill {
@@ -584,6 +586,10 @@ select:focus {
 /* ==========================================
    AREA UJIAN & PENGAWASAN
 ========================================== */
+#test-screen {
+    padding-bottom: 125px;
+}
+
 .rules-box {
     background: #fffbeb;
     border-left: 4px solid #f59e0b;
@@ -876,7 +882,8 @@ select:focus {
 
     .filter-controls input[type="text"],
     .filter-controls select,
-    .filter-controls input[type="date"] {
+    .filter-controls input[type="date"],
+    .filter-controls input[type="datetime-local"] {
         width: 100%;
     }
 }

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Portal Psikotes & HRD Assessment</title>
-    <link rel="icon" type="image/png" href="logo.png">
+    <link rel="icon" type="image/png" href="favicon.png">
     <link rel="stylesheet" href="style.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -101,10 +101,11 @@
         <div id="dash-tab-codes" class="dash-content">
             <div class="card">
                 <h3>Buat Kode Undangan Psikotes Baru</h3>
-                <p class="muted">Nama HRD yang sedang login akan tercatat otomatis sebagai pembuat kode tes.</p>
+                <p class="muted">Nama HRD yang sedang login akan tercatat otomatis sebagai pembuat kode tes. Kosongkan tanggal/jam expired jika kode tanpa batas waktu.</p>
                 <div class="generate-row">
                     <input type="text" id="target-candidate-name" placeholder="Nama Kandidat (Opsional, misal: Luna)">
                     <input type="text" id="target-position" placeholder="Posisi Dilamar (misal: TL CRO)">
+                    <input type="datetime-local" id="target-expired-at" title="Batas Tanggal & Jam Expired Kode">
                     <button type="button" class="btn primary" onclick="generateTestCode()">+ Generate Kode Tes</button>
                 </div>
 
@@ -112,6 +113,7 @@
                     <div>
                         <span class="badge">Kode Siap Digunakan</span>
                         <h2 id="latest-code-display" style="margin: 5px 0;">PSI-0000</h2>
+                        <small id="latest-expired-display" class="muted" style="display:block; margin-bottom:4px;"></small>
                         <a id="latest-link-display" href="#" target="_blank" style="color: var(--primary-color); font-size: 13px; text-decoration: underline; word-break: break-all;"></a>
                     </div>
                     <button type="button" class="btn primary" onclick="copyLatestInviteLink()">📋 Copy Link Undangan</button>
@@ -386,7 +388,7 @@
         <button type="button" onclick="window.location.href = window.location.pathname" class="btn secondary" style="margin-top:10px;">Keluar</button>
     </div>
 
-    <!-- MODE 3D: HASIL AKHIR KANDIDAT (TANPA TOMBOL PDF & TANPA STATUS LOLOS/TIDAK LOLOS) -->
+    <!-- MODE 3D: HASIL AKHIR KANDIDAT -->
     <div id="result-screen" class="container hidden">
         <h1>✅ Psikotes Selesai</h1>
         <p>Terima kasih, <strong id="res-name"></strong> (Kode: <span id="res-code"></span>). Seluruh jawaban dan data psikotes Anda telah tersimpan di Dashboard HRD.</p>
