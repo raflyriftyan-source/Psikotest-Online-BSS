@@ -240,7 +240,9 @@ async function saveQuotaConfig(quotaObj) {
 function computeQuotaMetrics(quotaConfig, codes) {
     const totalQuota = Math.max(0, Number(quotaConfig?.totalQuota || 0));
     const list = Array.isArray(codes) ? codes : [];
-    const completedCount = list.filter(c => c.status === "completed").length;
+    const persistedCompleted = Math.max(0, Number(quotaConfig?.consumedCompletedCount || 0));
+    const currentCompleted = list.filter(c => c.status === "completed").length;
+    const completedCount = Math.max(persistedCompleted, currentCompleted);
     const activeNonCompletedCount = list.filter(c => {
         if (c.status === "completed") return false;
         const eff = (c.status === "unused" && isCodeExpired(c)) ? "expired" : c.status;
@@ -1315,13 +1317,23 @@ async function deleteCodeHistory(code) {
     const target = codes.find(c => c.code === code);
     if (!target) return;
 
-    if (target.status === "completed") {
-        alert("❌ Kode yang sudah selesai (completed) terpakai permanen dan tidak dapat dihapus.");
-        return;
-    }
-
-    const confirmed = await askDeleteConfirmation("apakah anda yakin ingin menghapus?");
+    const confirmMsg = target.status === "completed"
+        ? "apakah anda yakin ingin menghapus? (Kuota yang sudah terpakai tetap berkurang permanen)"
+        : "apakah anda yakin ingin menghapus?";
+    const confirmed = await askDeleteConfirmation(confirmMsg);
     if (!confirmed) return;
+
+    if (target.status === "completed") {
+        const quotaCfg = await getQuotaConfig();
+        const currentCompleted = codes.filter(c => c.status === "completed").length;
+        const prevConsumed = Math.max(0, Number(quotaCfg?.consumedCompletedCount || 0));
+        await saveQuotaConfig({
+            ...quotaCfg,
+            consumedCompletedCount: Math.max(prevConsumed, currentCompleted),
+            updatedAt: new Date().toLocaleString("id-ID"),
+            updatedBy: currentHRD.name
+        });
+    }
 
     const updated = codes.filter(c => c.code !== code);
     await saveTestCodes(updated);
@@ -1331,6 +1343,9 @@ async function deleteCodeHistory(code) {
 async function renderCodeHistory() {
     const tbody = document.getElementById("history-table-body");
     if (!tbody) return;
+
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    const viewerIsSuper = Boolean(currentHRD && isSuperAdminEmail(currentHRD.email));
 
     const codes = await getTestCodes();
     populateFilterDropdowns(codes);
@@ -1432,10 +1447,10 @@ async function renderCodeHistory() {
                     <div class="action-btn-group">
                         ${effectiveStatus === "unused" ? `<button class="btn secondary small" onclick="copySpecificLink('${item.code}')">📋 Link</button>` : ""}
                         ${canExportPdf ? `<button class="btn pdf-btn small" onclick="exportCodeReportPDF('${item.code}')">📄 Simpan PDF</button>` : ""}
-                        ${!canDelete
-                            ? `<small class="muted" title="Kuota terpakai permanen">Terkunci</small>`
-                            : (viewerIsSuper
-                                ? `<button class="btn danger small" onclick="deleteCodeHistory('${item.code}')">Hapus</button>`
+                        ${viewerIsSuper
+                            ? `<button class="btn danger small" onclick="deleteCodeHistory('${item.code}')">Hapus</button>`
+                            : (!canDelete
+                                ? `<small class="muted" title="Kuota terpakai permanen">Terkunci</small>`
                                 : `<small class="muted" title="Hanya Super Admin">Super Admin</small>`)}
                     </div>
                 </td>
