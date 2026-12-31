@@ -1007,3 +1007,123 @@ select:focus {
         text-align: left;
     }
 }
+
+
+/* Mobile exam UI & separated question header */
+.question-sublabel {
+    display: inline-block;
+    background: #fff7ed;
+    color: #c2410c;
+    border: 1px solid #fed7aa;
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    margin-bottom: 10px;
+}
+
+.question-divider {
+    border: none;
+    border-top: 1px solid #e2e8f0;
+    margin: 0 0 12px;
+}
+
+@media (max-width: 640px) {
+    body {
+        padding: 10px;
+    }
+
+    .container {
+        padding: 18px 16px;
+        margin-top: 8px;
+    }
+
+    #test-screen {
+        padding-bottom: 135px;
+    }
+
+    .test-header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+    }
+
+    #section-title {
+        font-size: 16px;
+        line-height: 1.35;
+        margin: 2px 0 0;
+    }
+
+    .timer-box {
+        font-size: 13px;
+        padding: 6px 12px;
+    }
+
+    .question-text {
+        font-size: 16px;
+        line-height: 1.45;
+    }
+
+    .option-item {
+        padding: 12px 14px;
+        font-size: 14px;
+    }
+
+    #proctor-box {
+        width: 108px !important;
+        padding: 5px !important;
+        bottom: 10px !important;
+        right: 10px !important;
+    }
+
+    #proctor-box video {
+        height: 70px !important;
+    }
+}
+
+
+/* Grouped Room Row & Room Detail Modal */
+.room-batch-row {
+    grid-template-columns: 1.4fr 1fr 1.1fr 90px auto;
+}
+
+.room-row-clickable {
+    background: #fff7ed;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.room-row-clickable:hover {
+    background: #ffedd5;
+}
+
+.room-modal-content {
+    background: #ffffff;
+    border-radius: 12px;
+    width: 96%;
+    max-width: 1240px;
+    max-height: 88vh;
+    padding: 20px 24px;
+    box-shadow: 0 24px 48px rgba(0, 0, 0, 0.28);
+    display: flex;
+    flex-direction: column;
+}
+
+.room-modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 12px;
+}
+
+@media (max-width: 820px) {
+    .room-batch-row {
+        grid-template-columns: 1fr;
+    }
+    .room-modal-content {
+        padding: 14px;
+    }
+}

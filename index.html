@@ -113,7 +113,7 @@
 
                 <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
                     <button type="button" id="mode-single-btn" class="dash-tab active" onclick="switchGenerateMode('single', this)">1 Kode (Single)</button>
-                    <button type="button" id="mode-room-btn" class="dash-tab" onclick="switchGenerateMode('room', this)">🏢 Buat Room / Batch (10 Tes)</button>
+                    <button type="button" id="mode-room-btn" class="dash-tab" onclick="switchGenerateMode('room', this)">🏢 Buat Room / Batch</button>
                 </div>
 
                 <div class="generate-row">
@@ -124,9 +124,16 @@
                 </div>
 
                 <div id="room-batch-controls" class="room-batch-row hidden">
-                    <input type="text" id="room-batch-name" placeholder="Nama Room / Batch (misal: Batch Accounting Dec 2026)">
-                    <input type="number" id="room-slot-count" min="2" max="50" value="10" title="Jumlah Kode dalam 1 Room">
-                    <button type="button" class="btn pdf-btn" onclick="generateRoomBatchCodes()">🏢 Generate Room (10 Kode)</button>
+                    <input type="text" id="room-batch-name" placeholder="Nama Room (misal: Batch Store Jan 2027)">
+                    <select id="room-batch-position" title="Posisi untuk Room">
+                        <option value="Crew Store">Crew Store</option>
+                        <option value="Leader Store">Leader Store</option>
+                        <option value="Supervisor Store">Supervisor Store</option>
+                        <option value="Staff / Umum">Staff / Umum</option>
+                    </select>
+                    <input type="datetime-local" id="room-batch-expired-at" title="Expiration Date Room">
+                    <input type="number" id="room-slot-count" min="1" max="50" value="10" title="Jumlah Kode dalam 1 Room">
+                    <button type="button" class="btn pdf-btn" onclick="generateRoomBatchCodes()">🏢 Generate Room</button>
                 </div>
 
                 <div id="generated-result-box" class="generated-box hidden">
@@ -418,9 +425,7 @@
             <button type="button" id="btn-start-test" class="btn primary" disabled>2. Mulai Psikotes (Layar Penuh)</button>
         </div>
 
-        <div class="switch-portal-link">
-            <a href="#" onclick="showHRDPortal()">Akses Login HRD / Admin &rarr;</a>
-        </div>
+        
     </div>
 
     <!-- MODE 3B: AREA UJIAN BERLANGSUNG -->
@@ -517,6 +522,41 @@
     </div>
 
 
+
+    <!-- POP-UP DETAIL ROOM / BATCH -->
+    <div id="room-detail-modal" class="photo-modal hidden" onclick="closeRoomDetailModal()">
+        <div class="room-modal-content" onclick="event.stopPropagation()">
+            <div class="room-modal-header">
+                <div>
+                    <h3 id="room-modal-title" style="margin:0;">Detail Room</h3>
+                    <small id="room-modal-meta" class="muted">-</small>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                    <button type="button" class="btn secondary small" onclick="copyCurrentModalRoomLinks()">📋 Copy Semua Link</button>
+                    <button type="button" class="btn pdf-btn small" onclick="downloadMergedRoomPDF(currentOpenRoomId)">📄 Merge PDF Room</button>
+                    <button type="button" class="photo-modal-close" style="position:static;" onclick="closeRoomDetailModal()">&times;</button>
+                </div>
+            </div>
+            <div class="table-responsive" style="max-height:65vh; overflow-y:auto; margin-top:12px;">
+                <table class="history-table">
+                    <thead>
+                        <tr>
+                            <th>Kode & Dibuat Oleh</th>
+                            <th>Kandidat & Posisi</th>
+                            <th>Status Real-Time</th>
+                            <th>Hasil Seleksi</th>
+                            <th>Ringkasan (IQ | Kostick | DISC)</th>
+                            <th>Foto Pelaksanaan</th>
+                            <th>Waktu / Keterangan</th>
+                            <th>Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="room-modal-table-body"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
     <!-- POP-UP KONFIRMASI HAPUS KODE (YA / TIDAK) -->
     <div id="confirm-delete-modal" class="photo-modal hidden" onclick="closeDeleteConfirmModal(false)">
         <div class="confirm-modal-box" onclick="event.stopPropagation()">
@@ -529,6 +569,7 @@
         </div>
     </div>
 
+    <script>window.PORTAL_MODE = "candidate";</script>
     <script src="script.js"></script>
 </body>
 </html>

@@ -583,10 +583,30 @@ window.addEventListener("DOMContentLoaded", async () => {
     await loadBrandingFromCloud();
     applyBrandingToUI();
 
+    const portalMode = window.PORTAL_MODE || "auto";
     const urlParams = new URLSearchParams(window.location.search);
     const inviteCode = urlParams.get("code");
 
-    if (inviteCode) {
+    if (portalMode === "hrd") {
+        const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+        if (currentHRD) {
+            await recordAccessLog(currentHRD.name, currentHRD.email, "Melanjutkan sesi dashboard");
+            openHRDDashboard(currentHRD);
+        } else {
+            await recordAccessLog("Pengunjung", "Portal HRD", "Mengakses halaman login HRD");
+            showHRDPortal();
+        }
+    } else if (portalMode === "candidate") {
+        if (inviteCode) {
+            await recordAccessLog("Kandidat", inviteCode.toUpperCase(), "Membuka link undangan tes");
+            showCandidateGate();
+            document.getElementById("access-code-input").value = inviteCode.toUpperCase();
+            await verifyCandidateCode();
+        } else {
+            await recordAccessLog("Pengunjung", "Portal Kandidat", "Mengakses halaman kandidat");
+            showCandidateGate();
+        }
+    } else if (inviteCode) {
         await recordAccessLog("Kandidat", inviteCode.toUpperCase(), "Membuka link undangan tes");
         showCandidateGate();
         document.getElementById("access-code-input").value = inviteCode.toUpperCase();
@@ -1050,8 +1070,16 @@ function populateFilterDropdowns(codes) {
     const recruiters = [...new Set(codes.map(c => c.createdBy).filter(Boolean))];
 
     if (roomSelect) {
+        const roomMetaMap = {};
+        codes.forEach(c => {
+            if (c.roomId && !roomMetaMap[c.roomId]) {
+                const dateOnly = (c.createdAt || "").split(",")[0].trim();
+                const displayName = c.roomName || c.roomId;
+                roomMetaMap[c.roomId] = dateOnly ? `${displayName} (${dateOnly})` : displayName;
+            }
+        });
         roomSelect.innerHTML = `<option value="ALL">Semua Room / Batch</option>` +
-            rooms.map(rm => `<option value="${rm}">${rm}</option>`).join("");
+            rooms.map(rm => `<option value="${rm}">${roomMetaMap[rm] || rm}</option>`).join("");
         roomSelect.value = rooms.includes(currentRoom) ? currentRoom : "ALL";
     }
 
@@ -1207,8 +1235,8 @@ async function generateRoomBatchCodes() {
     }
 
     const roomName = (document.getElementById("room-batch-name")?.value || "").trim() || `Batch ${slotCount} Tes`;
-    const position = (document.getElementById("target-position")?.value || "").trim() || "Staff / Umum";
-    const expiresAtInput = document.getElementById("target-expired-at")?.value || "";
+    const position = (document.getElementById("room-batch-position")?.value || "").trim() || "Staff / Umum";
+    const expiresAtInput = document.getElementById("room-batch-expired-at")?.value || "";
     const expiresAtIso = expiresAtInput ? new Date(expiresAtInput).toISOString() : "";
     const expiresAtLabel = formatExpiredLabel(expiresAtInput);
 
@@ -1338,6 +1366,258 @@ async function deleteCodeHistory(code) {
     await renderCodeHistory();
 }
 
+
+// ==========================================
+// 7B. GROUPED ROOM DASHBOARD, DETAIL MODAL, HAPUS ROOM & MERGE PDF
+// ==========================================
+let currentOpenRoomId = "";
+
+function copyCurrentModalRoomLinks() {
+    if (!currentOpenRoomId) return;
+    getTestCodes().then(codes => {
+        const items = codes.filter(c => c.roomId === currentOpenRoomId);
+        const baseUrl = window.location.origin + window.location.pathname;
+        const txt = items.map((x, idx) => `${idx + 1}. ${x.code} -> ${baseUrl}?code=${x.code}`).join("\n");
+        if (!txt) return;
+        navigator.clipboard.writeText(txt).then(() => {
+            alert("✅ Semua link room berhasil disalin!");
+        });
+    });
+}
+
+async function openRoomDetailModal(roomId) {
+    currentOpenRoomId = roomId;
+    const modal = document.getElementById("room-detail-modal");
+    if (!modal) return;
+    modal.classList.remove("hidden");
+    await renderRoomModalBody(roomId);
+}
+
+function closeRoomDetailModal() {
+    currentOpenRoomId = "";
+    document.getElementById("room-detail-modal")?.classList.add("hidden");
+}
+
+async function renderRoomModalBody(roomId) {
+    const tbody = document.getElementById("room-modal-table-body");
+    const titleEl = document.getElementById("room-modal-title");
+    const metaEl = document.getElementById("room-modal-meta");
+    if (!tbody || !roomId) return;
+
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    const viewerIsSuper = Boolean(currentHRD && isSuperAdminEmail(currentHRD.email));
+    const codes = await getTestCodes();
+    const roomCodes = codes.filter(c => c.roomId === roomId);
+
+    if (roomCodes.length === 0) {
+        closeRoomDetailModal();
+        return;
+    }
+
+    const first = roomCodes[0];
+    const doneCount = roomCodes.filter(c => c.status === "completed").length;
+    const expTxt = first.expiresAt ? `Berakhir pada: ${formatExpiredLabel(first.expiresAt)}` : "Tanpa batas waktu";
+    if (titleEl) titleEl.innerText = `${first.roomName || roomId} (${first.position || "-"})`;
+    if (metaEl) metaEl.innerText = `Total: ${roomCodes.length} kode • Selesai: ${doneCount} • Belum Selesai: ${roomCodes.length - doneCount} • ${expTxt}`;
+
+    const statusLabels = {
+        unused: `<span class="status-pill status-unused">Belum Dikerjakan</span>`,
+        ongoing: `<span class="status-pill status-ongoing">Sedang Dikerjakan</span>`,
+        completed: `<span class="status-pill status-completed">Sudah Dikerjakan</span>`,
+        failed: `<span class="status-pill status-failed">Gagal (Cheat)</span>`,
+        expired: `<span class="status-pill status-expired">Expired</span>`
+    };
+
+    tbody.innerHTML = roomCodes.map(item => {
+        const displayName = item.actualCandidateName || (item.status === "unused" ? "(Belum diisi)" : item.targetName);
+        const caps = item.captures || [];
+        const thumbsHtml = caps.length > 0
+            ? `<div class="table-thumb-group">${caps.map((c, idx) => `<img src="${c.img}" class="table-thumb" title="Klik untuk memperbesar: ${c.label} (${c.time})" onclick="openPhotoModal('${item.code}', ${idx})">`).join("")}</div>`
+            : `<small class="muted">Belum ada foto</small>`;
+
+        const effectiveStatus = (item.status === "unused" && isCodeExpired(item)) ? "expired" : item.status;
+        const sel = (effectiveStatus === "completed" || effectiveStatus === "failed")
+            ? evaluateSelectionByIQ(item.iqScore, effectiveStatus === "failed")
+            : { label: effectiveStatus === "expired" ? "Expired" : "Belum Dikerjakan", cssClass: "sel-pending" };
+
+        const canExportPdf = effectiveStatus === "completed" || effectiveStatus === "failed";
+        const canDeleteCode = viewerIsSuper || effectiveStatus !== "completed";
+
+        return `
+            <tr>
+                <td>
+                    <strong>${item.code}</strong> <small class="muted">(${item.roomSlot || "-"})</small><br>
+                    <small style="color:var(--primary-color); font-weight:600;">HRD: ${item.createdBy || "-"}</small><br>
+                    <small class="muted">${item.createdAt}</small>
+                </td>
+                <td><strong>${displayName}</strong><br><small class="muted">Posisi: ${item.position}</small></td>
+                <td>${statusLabels[effectiveStatus] || statusLabels.unused}</td>
+                <td><span class="status-pill ${sel.cssClass}">${sel.label}</span></td>
+                <td><strong>${item.resultSummary}</strong></td>
+                <td>${thumbsHtml}</td>
+                <td><small>${item.notes}</small></td>
+                <td>
+                    <div class="action-btn-group">
+                        ${effectiveStatus === "unused" ? `<button class="btn secondary small" onclick="copySpecificLink('${item.code}')">📋 Link</button>` : ""}
+                        ${canExportPdf ? `<button class="btn pdf-btn small" onclick="exportCodeReportPDF('${item.code}')">📄 PDF</button>` : ""}
+                        ${canDeleteCode
+                            ? `<button class="btn danger small" onclick="deleteRoomSingleCode('${item.code}', '${roomId}')">Hapus</button>`
+                            : `<small class="muted" title="Terkunci karena sudah selesai">Terkunci</small>`}
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join("");
+}
+
+async function deleteRoomSingleCode(code, roomId) {
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    const viewerIsSuper = Boolean(currentHRD && isSuperAdminEmail(currentHRD.email));
+
+    const codes = await getTestCodes();
+    const target = codes.find(c => c.code === code);
+    if (!target) return;
+
+    if (target.status === "completed" && !viewerIsSuper) {
+        alert("❌ Kode yang sudah selesai terkunci untuk staf HRD.");
+        return;
+    }
+
+    const confirmMsg = target.status === "completed"
+        ? "apakah anda yakin ingin menghapus? (Kuota yang sudah terpakai tetap berkurang permanen)"
+        : "apakah anda yakin ingin menghapus kode ini? Kuota akan dikembalikan.";
+    const confirmed = await askDeleteConfirmation(confirmMsg);
+    if (!confirmed) return;
+
+    if (target.status === "completed") {
+        const quotaCfg = await getQuotaConfig();
+        const currentCompleted = codes.filter(c => c.status === "completed").length;
+        const prevConsumed = Math.max(0, Number(quotaCfg?.consumedCompletedCount || 0));
+        await saveQuotaConfig({
+            ...quotaCfg,
+            consumedCompletedCount: Math.max(prevConsumed, currentCompleted),
+            updatedAt: new Date().toLocaleString("id-ID"),
+            updatedBy: currentHRD.name
+        });
+    }
+
+    const updated = codes.filter(c => c.code !== code);
+    await saveTestCodes(updated);
+    await renderCodeHistory();
+    if (currentOpenRoomId === roomId) {
+        await renderRoomModalBody(roomId);
+    }
+}
+
+async function deleteRoomBatch(roomId) {
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    const viewerIsSuper = Boolean(currentHRD && isSuperAdminEmail(currentHRD.email));
+
+    const codes = await getTestCodes();
+    const roomCodes = codes.filter(c => c.roomId === roomId);
+    if (roomCodes.length === 0) return;
+
+    const completedInRoom = roomCodes.filter(c => c.status === "completed").length;
+    if (completedInRoom > 0 && !viewerIsSuper) {
+        alert("❌ Room tidak dapat dihapus karena sebagian kandidat sudah menyelesaikan tes (terkunci untuk staf HRD).");
+        return;
+    }
+
+    const msg = completedInRoom > 0
+        ? `apakah anda yakin ingin menghapus room ini? (${completedInRoom} tes sudah selesai dan kuotanya tetap berkurang permanen)`
+        : `apakah anda yakin ingin menghapus seluruh room ini (${roomCodes.length} kode)? Kuota akan dikembalikan.`;
+    const confirmed = await askDeleteConfirmation(msg);
+    if (!confirmed) return;
+
+    if (completedInRoom > 0) {
+        const quotaCfg = await getQuotaConfig();
+        const totalCompletedNow = codes.filter(c => c.status === "completed").length;
+        const prevConsumed = Math.max(0, Number(quotaCfg?.consumedCompletedCount || 0));
+        await saveQuotaConfig({
+            ...quotaCfg,
+            consumedCompletedCount: Math.max(prevConsumed, totalCompletedNow),
+            updatedAt: new Date().toLocaleString("id-ID"),
+            updatedBy: currentHRD.name
+        });
+    }
+
+    const updated = codes.filter(c => c.roomId !== roomId);
+    await saveTestCodes(updated);
+    await renderCodeHistory();
+}
+
+async function downloadMergedRoomPDF(roomId) {
+    if (!roomId) return;
+    const codes = await getTestCodes();
+    const roomCodes = codes.filter(c => c.roomId === roomId && (c.status === "completed" || c.status === "failed"));
+    if (roomCodes.length === 0) {
+        alert("Belum ada hasil psikotest (selesai/gagal) di room ini untuk diunduh.");
+        return;
+    }
+
+    const first = roomCodes[0];
+    const roomTitle = first.roomName || roomId;
+    const branding = getBrandingLocal();
+
+    const rowsHtml = roomCodes.map((rec, idx) => {
+        const nama = rec.actualCandidateName || rec.targetName;
+        const sel = evaluateSelectionByIQ(rec.iqScore, rec.status === "failed");
+        return `
+            <tr>
+                <td style="border:1px solid #cbd5e1; padding:6px 8px; text-align:center;">${idx + 1}</td>
+                <td style="border:1px solid #cbd5e1; padding:6px 8px;"><strong>${rec.code}</strong></td>
+                <td style="border:1px solid #cbd5e1; padding:6px 8px;">${nama}</td>
+                <td style="border:1px solid #cbd5e1; padding:6px 8px;">${rec.position || "-"}</td>
+                <td style="border:1px solid #cbd5e1; padding:6px 8px; text-align:center;">${rec.iqScore ?? "-"}</td>
+                <td style="border:1px solid #cbd5e1; padding:6px 8px; text-align:center;">${rec.kostickDetail || "-"}</td>
+                <td style="border:1px solid #cbd5e1; padding:6px 8px; text-align:center;">${rec.discDetail || "-"}</td>
+                <td style="border:1px solid #cbd5e1; padding:6px 8px; text-align:center;"><strong>${sel.label}</strong></td>
+            </tr>
+        `;
+    }).join("");
+
+    const mergeHtml = `
+        <div style="font-family:'Segoe UI', Arial, sans-serif; width:100%; max-width:720px; margin:0 auto; padding:18px; color:#0f172a; background:#ffffff; box-sizing:border-box;">
+            <div style="border-bottom:3px solid ${branding.primaryColor}; padding-bottom:10px; margin-bottom:14px;">
+                <h2 style="margin:0; font-size:18px;">${branding.companyName} — Rekap Gabungan Room</h2>
+                <p style="margin:4px 0 0; font-size:11px; color:#475569;">Room: <strong>${roomTitle}</strong> • Posisi: <strong>${first.position || "-"}</strong> • Total Hasil: <strong>${roomCodes.length} kandidat</strong></p>
+            </div>
+            <table style="width:100%; border-collapse:collapse; font-size:11px;">
+                <thead>
+                    <tr style="background:#f8fafc;">
+                        <th style="border:1px solid #cbd5e1; padding:6px 8px;">#</th>
+                        <th style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left;">Kode</th>
+                        <th style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left;">Nama Kandidat</th>
+                        <th style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left;">Posisi</th>
+                        <th style="border:1px solid #cbd5e1; padding:6px 8px;">IQ</th>
+                        <th style="border:1px solid #cbd5e1; padding:6px 8px;">Kostick</th>
+                        <th style="border:1px solid #cbd5e1; padding:6px 8px;">DISC</th>
+                        <th style="border:1px solid #cbd5e1; padding:6px 8px;">Hasil Seleksi</th>
+                    </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+            </table>
+        </div>
+    `;
+
+    const tempContainer = document.createElement("div");
+    tempContainer.innerHTML = mergeHtml;
+    const wrapper = document.getElementById("pdf-print-wrapper");
+    wrapper.appendChild(tempContainer);
+
+    const opt = {
+        margin: [0.4, 0.4, 0.4, 0.4],
+        filename: `Merge_Hasil_${roomTitle.replace(/\s+/g, "_")}.pdf`,
+        image: { type: "jpeg", quality: 0.95 },
+        html2canvas: { scale: 2, useCORS: true, scrollX: 0, scrollY: 0 },
+        jsPDF: { unit: "in", format: "a4", orientation: "portrait" }
+    };
+
+    html2pdf().set(opt).from(tempContainer.firstElementChild).save().then(() => {
+        wrapper.removeChild(tempContainer);
+    });
+}
+
 async function renderCodeHistory() {
     const tbody = document.getElementById("history-table-body");
     if (!tbody) return;
@@ -1404,7 +1684,66 @@ async function renderCodeHistory() {
         expired: `<span class="status-pill status-expired">Expired</span>`
     };
 
-    tbody.innerHTML = filteredCodes.map(item => {
+    const singleRows = [];
+    const roomGroups = {};
+
+    filteredCodes.forEach(item => {
+        if (item.roomId) {
+            if (!roomGroups[item.roomId]) roomGroups[item.roomId] = [];
+            roomGroups[item.roomId].push(item);
+        } else {
+            singleRows.push(item);
+        }
+    });
+
+    const roomRowsHtml = Object.keys(roomGroups).map(rmId => {
+        const grp = roomGroups[rmId];
+        const first = grp[0];
+        const total = grp.length;
+        const doneCount = grp.filter(x => x.status === "completed").length;
+        const notDoneCount = total - doneCount;
+
+        const lolosCount = grp.filter(x => x.status === "completed" && evaluateSelectionByIQ(x.iqScore, false).label === "Lolos").length;
+        const gagalCount = grp.filter(x => x.status === "failed" || (x.status === "completed" && evaluateSelectionByIQ(x.iqScore, false).label === "Tidak Lolos")).length;
+        const belumCount = grp.filter(x => x.status === "unused" || x.status === "ongoing" || (x.status === "unused" && isCodeExpired(x))).length;
+
+        const expText = first.expiresAt ? `Berakhir pada: ${formatExpiredLabel(first.expiresAt)}` : "Tanpa batas waktu";
+        const canDeleteRoom = viewerIsSuper || doneCount === 0;
+
+        return `
+            <tr class="room-row-clickable" onclick="openRoomDetailModal('${rmId}')">
+                <td>
+                    <strong>${first.roomName || rmId}</strong><br>
+                    <small style="color:var(--primary-color); font-weight:600;">HRD: ${first.createdBy || "-"}</small><br>
+                    <small class="muted">${first.createdAt}</small>
+                </td>
+                <td>
+                    <strong>${first.roomName || rmId}</strong><br>
+                    <small class="muted">Posisi: ${first.position || "-"}</small>
+                </td>
+                <td>
+                    <span class="status-pill status-completed">Selesai: ${doneCount}</span>
+                    <span class="status-pill status-unused" style="margin-top:3px;">Belum Selesai: ${notDoneCount}</span>
+                </td>
+                <td>
+                    <small><strong>${lolosCount} lolos</strong> • ${gagalCount} gagal • ${belumCount} belum mengerjakan</small>
+                </td>
+                <td style="text-align:center;">-</td>
+                <td style="text-align:center;">-</td>
+                <td><small>${expText}</small></td>
+                <td onclick="event.stopPropagation()">
+                    <div class="action-btn-group">
+                        <button class="btn pdf-btn small" onclick="downloadMergedRoomPDF('${rmId}')">📄 Merge PDF</button>
+                        ${canDeleteRoom
+                            ? `<button class="btn danger small" onclick="deleteRoomBatch('${rmId}')">Hapus Room</button>`
+                            : `<small class="muted" title="Ada tes yang sudah selesai">Terkunci</small>`}
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join("");
+
+    const singleRowsHtml = singleRows.map(item => {
         const displayName = item.actualCandidateName || item.targetName;
         const caps = item.captures || [];
         const thumbsHtml = caps.length > 0
@@ -1421,16 +1760,12 @@ async function renderCodeHistory() {
             : { label: effectiveStatus === "expired" ? "Expired" : "Belum Dikerjakan", cssClass: "sel-pending" };
 
         const canExportPdf = effectiveStatus === "completed" || effectiveStatus === "failed";
-
-        const roomBadge = item.roomId
-            ? `<br><span class="badge" style="background:#ffedd5; color:#c2410c; margin-top:3px;">${item.roomId} (${item.roomSlot || ""})</span>`
-            : "";
         const canDelete = effectiveStatus !== "completed";
 
         return `
             <tr>
                 <td>
-                    <strong>${item.code}</strong>${roomBadge}<br>
+                    <strong>${item.code}</strong><br>
                     <small style="color:var(--primary-color); font-weight:600;">HRD: ${item.createdBy || "-"}</small><br>
                     <small class="muted">${item.createdAt}</small>
                     ${expInfo}
@@ -1455,6 +1790,8 @@ async function renderCodeHistory() {
             </tr>
         `;
     }).join("");
+
+    tbody.innerHTML = roomRowsHtml + singleRowsHtml;
 }
 
 // ==========================================
@@ -1805,7 +2142,7 @@ async function exportCodeReportPDF(code) {
     const potBullets = psycho.potensiList.map(x => `<li style="margin-bottom:3px;">${x}</li>`).join("");
 
     const reportHtml = `
-        <div style="font-family: 'Segoe UI', Arial, sans-serif; margin: 0; padding: 18px 22px; color: #0f172a; width: 750px; background: #ffffff; box-sizing: border-box;">
+        <div style="font-family: 'Segoe UI', Arial, sans-serif; margin: 0; padding: 18px 22px; color: #0f172a; width: 100%; max-width: 720px; margin: 0 auto; background: #ffffff; box-sizing: border-box;">
             <!-- HEADER HALAMAN 1 -->
             <div style="display:flex; justify-content:space-between; align-items:center; border-bottom: 3px solid ${branding.primaryColor}; padding-bottom: 10px; margin-bottom: 14px;">
                 <div style="display:flex; align-items:center; gap:10px;">
@@ -1969,7 +2306,7 @@ async function exportCodeReportPDF(code) {
     wrapper.appendChild(tempContainer);
 
     const opt = {
-        margin: [0.25, 0.25, 0.25, 0.25],
+        margin: [0.4, 0.4, 0.4, 0.4],
         filename: `Laporan_Psikotes_${candidateDisplay.replace(/\s+/g, "_")}_${record.code}.pdf`,
         image: { type: "jpeg", quality: 0.95 },
         html2canvas: { scale: 2, useCORS: true, scrollX: 0, scrollY: 0 },
@@ -2131,8 +2468,10 @@ async function verifyCandidateCode() {
     document.getElementById("btn-verify-code").disabled = true;
     setupArea.classList.remove("hidden");
 
-    if (found.targetName && found.targetName !== "Kandidat Umum") {
+    if (!found.roomId && found.targetName && found.targetName !== "Kandidat Umum") {
         document.getElementById("candidate-name").value = found.targetName;
+    } else {
+        document.getElementById("candidate-name").value = "";
     }
 }
 
@@ -2553,7 +2892,14 @@ function renderQuestion() {
     const progress = (currentQuestionIdx / section.questions.length) * 100;
     document.getElementById("progress-fill").style.width = `${progress}%`;
 
-    let html = `<div class="question-text">${currentQuestionIdx + 1}. ${qObj.q}</div>`;
+    const tagMatch = qObj.q.match(/^\[([^\]]+)\]\s*(.*)$/);
+    const subLabel = tagMatch ? tagMatch[1] : section.title;
+    const cleanQuestion = tagMatch ? tagMatch[2] : qObj.q;
+    let html = `
+        <div class="question-sublabel">${subLabel}</div>
+        <hr class="question-divider">
+        <div class="question-text">${currentQuestionIdx + 1}. ${cleanQuestion}</div>
+    `;
     qObj.options.forEach((opt, idx) => {
         const label = typeof opt === "string" ? opt : opt.text;
         html += `
