@@ -288,9 +288,7 @@ async function adjustQuotaByAdmin(action) {
         return;
     }
 
-    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
-    const viewerIsSuper = Boolean(currentHRD && isSuperAdminEmail(currentHRD.email));
-
+    
     const codes = await getTestCodes();
     const quotaCfg = await getQuotaConfig();
     const m = computeQuotaMetrics(quotaCfg, codes);
