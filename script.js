@@ -3,7 +3,7 @@
 // ==========================================
 const FIREBASE_DB_URL = "https://psikotest-bara-sangray-default-rtdb.asia-southeast1.firebasedatabase.app";
 
-const SUPER_ADMIN_EMAIL = "rafly.riftyan@gmail";
+const SUPER_ADMIN_EMAIL = "rafly.riftyan@gmail.com";
 const SUPER_ADMIN_PASS = "321321ab";
 
 function normalizeEmail(raw) {
