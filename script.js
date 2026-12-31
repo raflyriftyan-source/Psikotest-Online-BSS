@@ -31,22 +31,6 @@ function isCodeOwner(item, currentHRD) {
     return (item.createdBy || "").trim().toLowerCase() === (currentHRD.name || "").trim().toLowerCase();
 }
 
-function getCandidateBaseUrl() {
-    const cleanPath = window.location.pathname.replace(/\/hrd\.html$/i, "/index.html");
-    const finalPath = cleanPath.endsWith("/") ? cleanPath + "index.html" : cleanPath;
-    return window.location.origin + finalPath;
-}
-
-function isCodeOwner(item, currentHRD) {
-    if (!item || !currentHRD) return false;
-    const ownerEmail = normalizeEmail(item.createdByEmail || "");
-    const userEmail = normalizeEmail(currentHRD.email || "");
-    if (ownerEmail && userEmail) {
-        return ownerEmail === userEmail;
-    }
-    return (item.createdBy || "").trim().toLowerCase() === (currentHRD.name || "").trim().toLowerCase();
-}
-
 // ==========================================
 // 1. BANK SOAL PSIKOTES (CFIT, LOGIKA, MAT, KOSTICK, DISC)
 // ==========================================
