@@ -12,7 +12,23 @@ function normalizeEmail(raw) {
 
 function isSuperAdminEmail(email) {
     const clean = normalizeEmail(email);
-    return clean === SUPER_ADMIN_EMAIL || clean === `${SUPER_ADMIN_EMAIL}.com`;
+    return clean === SUPER_ADMIN_EMAIL || clean === `${SUPER_ADMIN_EMAIL}
+
+function getCandidateBaseUrl() {
+    const cleanPath = window.location.pathname.replace(/\/hrd\.html$/i, "/index.html");
+    const finalPath = cleanPath.endsWith("/") ? cleanPath + "index.html" : cleanPath;
+    return window.location.origin + finalPath;
+}
+
+function isCodeOwner(item, currentHRD) {
+    if (!item || !currentHRD) return false;
+    const ownerEmail = normalizeEmail(item.createdByEmail || "");
+    const userEmail = normalizeEmail(currentHRD.email || "");
+    if (ownerEmail && userEmail) {
+        return ownerEmail === userEmail;
+    }
+    return (item.createdBy || "").trim().toLowerCase() === (currentHRD.name || "").trim().toLowerCase();
+}.com`;
 }
 
 // ==========================================
@@ -1110,14 +1126,16 @@ let latestRoomLinksText = "";
 let pendingDeleteResolver = null;
 
 function switchGenerateMode(mode, btnEl) {
+    const isSingle = mode === "single";
     const isRoom = mode === "room";
-    document.getElementById("mode-single-btn")?.classList.toggle("active", !isRoom);
+    const singleEl = document.getElementById("single-code-controls");
+    const roomEl = document.getElementById("room-batch-controls");
+
+    document.getElementById("mode-single-btn")?.classList.toggle("active", isSingle);
     document.getElementById("mode-room-btn")?.classList.toggle("active", isRoom);
-    document.getElementById("room-batch-controls")?.classList.toggle("hidden", !isRoom);
-    if (btnEl) {
-        document.querySelectorAll("#dash-tab-codes .dash-tab").forEach(b => b.classList.remove("active"));
-        btnEl.classList.add("active");
-    }
+
+    if (singleEl) singleEl.classList.toggle("hidden", !isSingle);
+    if (roomEl) roomEl.classList.toggle("hidden", !isRoom);
 }
 
 function askDeleteConfirmation(message = "apakah anda yakin ingin menghapus?") {
@@ -1165,7 +1183,7 @@ async function generateTestCode() {
     const nowText = new Date().toLocaleString("id-ID");
     const isoDate = new Date().toISOString().split("T")[0];
 
-    const baseUrl = window.location.origin + window.location.pathname;
+    const baseUrl = getCandidateBaseUrl();
     const inviteLink = `${baseUrl}?code=${newCode}`;
     latestGeneratedLink = inviteLink;
 
@@ -1246,7 +1264,7 @@ async function generateRoomBatchCodes() {
     const roomId = "ROOM-" + Math.random().toString(36).substring(2, 6).toUpperCase();
     const nowText = new Date().toLocaleString("id-ID");
     const isoDate = new Date().toISOString().split("T")[0];
-    const baseUrl = window.location.origin + window.location.pathname;
+    const baseUrl = getCandidateBaseUrl();
 
     const createdItems = [];
     for (let i = 1; i <= slotCount; i++) {
@@ -1325,7 +1343,7 @@ function copyLatestInviteLink() {
 }
 
 function copySpecificLink(code) {
-    const baseUrl = window.location.origin + window.location.pathname;
+    const baseUrl = getCandidateBaseUrl();
     const link = `${baseUrl}?code=${code}`;
     navigator.clipboard.writeText(link).then(() => {
         alert("✅ Link untuk kode " + code + " berhasil disalin!");
@@ -1334,14 +1352,23 @@ function copySpecificLink(code) {
 
 async function deleteCodeHistory(code) {
     const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
-    if (!currentHRD || !isSuperAdminEmail(currentHRD.email)) {
-        alert("❌ Akses ditolak! Hanya Super Admin yang dapat menghapus hasil/riwayat tes.");
-        return;
-    }
+    const viewerIsSuper = Boolean(currentHRD && isSuperAdminEmail(currentHRD.email));
 
     const codes = await getTestCodes();
     const target = codes.find(c => c.code === code);
     if (!target) return;
+
+    if (!viewerIsSuper) {
+        const eff = (target.status === "unused" && isCodeExpired(target)) ? "expired" : target.status;
+        if (eff !== "unused") {
+            alert("❌ Akses ditolak! Staff hanya dapat menghapus kode yang belum dikerjakan.");
+            return;
+        }
+        if (!isCodeOwner(target, currentHRD)) {
+            alert("❌ Akses ditolak! Staff tidak dapat menghapus kode yang dibuat oleh akun lain.");
+            return;
+        }
+    }
 
     const confirmMsg = target.status === "completed"
         ? "apakah anda yakin ingin menghapus? (Kuota yang sudah terpakai tetap berkurang permanen)"
@@ -1376,7 +1403,7 @@ function copyCurrentModalRoomLinks() {
     if (!currentOpenRoomId) return;
     getTestCodes().then(codes => {
         const items = codes.filter(c => c.roomId === currentOpenRoomId);
-        const baseUrl = window.location.origin + window.location.pathname;
+        const baseUrl = getCandidateBaseUrl();
         const txt = items.map((x, idx) => `${idx + 1}. ${x.code} -> ${baseUrl}?code=${x.code}`).join("\n");
         if (!txt) return;
         navigator.clipboard.writeText(txt).then(() => {
@@ -1441,7 +1468,7 @@ async function renderRoomModalBody(roomId) {
             : { label: effectiveStatus === "expired" ? "Expired" : "Belum Dikerjakan", cssClass: "sel-pending" };
 
         const canExportPdf = effectiveStatus === "completed" || effectiveStatus === "failed";
-        const canDeleteCode = viewerIsSuper || effectiveStatus !== "completed";
+        const canDeleteCode = viewerIsSuper || (effectiveStatus === "unused" && isCodeOwner(item, currentHRD));
 
         return `
             <tr>
@@ -1478,9 +1505,16 @@ async function deleteRoomSingleCode(code, roomId) {
     const target = codes.find(c => c.code === code);
     if (!target) return;
 
-    if (target.status === "completed" && !viewerIsSuper) {
-        alert("❌ Kode yang sudah selesai terkunci untuk staf HRD.");
-        return;
+    if (!viewerIsSuper) {
+        const eff = (target.status === "unused" && isCodeExpired(target)) ? "expired" : target.status;
+        if (eff !== "unused") {
+            alert("❌ Akses ditolak! Staff hanya dapat menghapus kode yang belum dikerjakan.");
+            return;
+        }
+        if (!isCodeOwner(target, currentHRD)) {
+            alert("❌ Akses ditolak! Staff tidak dapat menghapus kode yang dibuat oleh akun lain.");
+            return;
+        }
     }
 
     const confirmMsg = target.status === "completed"
@@ -1518,9 +1552,17 @@ async function deleteRoomBatch(roomId) {
     if (roomCodes.length === 0) return;
 
     const completedInRoom = roomCodes.filter(c => c.status === "completed").length;
-    if (completedInRoom > 0 && !viewerIsSuper) {
-        alert("❌ Room tidak dapat dihapus karena sebagian kandidat sudah menyelesaikan tes (terkunci untuk staf HRD).");
-        return;
+    const allUnused = roomCodes.every(c => c.status === "unused" && !isCodeExpired(c));
+    const isRoomOwner = isCodeOwner(roomCodes[0], currentHRD);
+    if (!viewerIsSuper) {
+        if (!allUnused || completedInRoom > 0) {
+            alert("❌ Room tidak dapat dihapus oleh staff karena sudah ada kode yang dikerjakan/selesai/expired.");
+            return;
+        }
+        if (!isRoomOwner) {
+            alert("❌ Akses ditolak! Staff tidak dapat menghapus room yang dibuat oleh akun lain.");
+            return;
+        }
     }
 
     const msg = completedInRoom > 0
@@ -1613,7 +1655,18 @@ async function downloadMergedRoomPDF(roomId) {
         jsPDF: { unit: "in", format: "a4", orientation: "portrait" }
     };
 
-    html2pdf().set(opt).from(tempContainer.firstElementChild).save().then(() => {
+    html2pdf().set(opt).from(tempContainer.firstElementChild).toPdf().get("pdf").then((pdf) => {
+        const totalPages = pdf.internal.getNumberOfPages();
+        const pageWidth = pdf.internal.pageSize.getWidth();
+        const pageHeight = pdf.internal.pageSize.getHeight();
+        for (let i = 1; i <= totalPages; i++) {
+            pdf.setPage(i);
+            pdf.setFontSize(8);
+            pdf.setTextColor(100, 116, 139);
+            pdf.text("DOKUMEN BERSIFAT RAHASIA", pageWidth / 2, pageHeight - 0.18, { align: "center" });
+            pdf.text(`Halaman ${i} / ${totalPages}`, pageWidth - 0.4, pageHeight - 0.18, { align: "right" });
+        }
+    }).save().then(() => {
         wrapper.removeChild(tempContainer);
     });
 }
@@ -1708,7 +1761,8 @@ async function renderCodeHistory() {
         const belumCount = grp.filter(x => x.status === "unused" || x.status === "ongoing" || (x.status === "unused" && isCodeExpired(x))).length;
 
         const expText = first.expiresAt ? `Berakhir pada: ${formatExpiredLabel(first.expiresAt)}` : "Tanpa batas waktu";
-        const canDeleteRoom = viewerIsSuper || doneCount === 0;
+        const allUnusedInRoom = grp.every(x => x.status === "unused" && !isCodeExpired(x));
+        const canDeleteRoom = viewerIsSuper || (allUnusedInRoom && isCodeOwner(first, currentHRD));
 
         return `
             <tr class="room-row-clickable" onclick="openRoomDetailModal('${rmId}')">
@@ -1780,11 +1834,9 @@ async function renderCodeHistory() {
                     <div class="action-btn-group">
                         ${effectiveStatus === "unused" ? `<button class="btn secondary small" onclick="copySpecificLink('${item.code}')">📋 Link</button>` : ""}
                         ${canExportPdf ? `<button class="btn pdf-btn small" onclick="exportCodeReportPDF('${item.code}')">📄 Simpan PDF</button>` : ""}
-                        ${viewerIsSuper
+                        ${(viewerIsSuper || (effectiveStatus === "unused" && isCodeOwner(item, currentHRD)))
                             ? `<button class="btn danger small" onclick="deleteCodeHistory('${item.code}')">Hapus</button>`
-                            : (!canDelete
-                                ? `<small class="muted" title="Kuota terpakai permanen">Terkunci</small>`
-                                : `<small class="muted" title="Hanya Super Admin">Super Admin</small>`)}
+                            : `<small class="muted" title="${!canDelete ? "Kuota terpakai permanen" : "Hanya pembuat kode / Super Admin"}">${!canDelete ? "Terkunci" : "Akses Terbatas"}</small>`}
                     </div>
                 </td>
             </tr>
@@ -2051,7 +2103,7 @@ function renderPsychogramTableRows(items) {
         const groupItems = items.filter(x => x.group === groupName);
         html += `
             <tr style="background:#f1f5f9;">
-                <td colspan="13" style="padding:6px 10px; border:1px solid #334155; font-weight:700; font-size:12px; color:#0f172a;">
+                <td colspan="13" style="padding:4px 8px; border:1px solid #334155; font-weight:700; font-size:10px; color:#0f172a;">
                     ${groupName}
                 </td>
             </tr>
@@ -2067,15 +2119,15 @@ function renderPsychogramTableRows(items) {
                 const isNorm = col === it.normCol;
                 const bg = isNorm ? "#cbd5e1" : "#ffffff";
                 const markTxt = isMark ? `<strong style="color:#0f172a; font-size:11px;">V</strong>` : "";
-                scaleCells += `<td style="width:22px; text-align:center; border:1px solid #334155; background:${bg}; padding:4px 2px;">${markTxt}</td>`;
+                scaleCells += `<td style="width:22px; text-align:center; border:1px solid #334155; background:${bg}; padding:2px 1px; font-size:9.5px;">${markTxt}</td>`;
             }
 
             html += `
                 <tr>
-                    <td style="width:24px; text-align:center; border:1px solid #334155; padding:6px 4px; font-size:11px; vertical-align:top;">${it.no}.</td>
-                    <td style="border:1px solid #334155; padding:6px 8px; font-size:11px; line-height:1.35; vertical-align:top;">
+                    <td style="width:24px; text-align:center; border:1px solid #334155; padding:3px 3px; font-size:9.5px; vertical-align:top;">${it.no}.</td>
+                    <td style="border:1px solid #334155; padding:3px 6px; font-size:9.5px; line-height:1.22; vertical-align:top;">
                         <div style="font-weight:700; color:#0f172a; margin-bottom:2px;">${it.name}</div>
-                        <div style="color:#334155; font-size:10px;">${it.desc}</div>
+                        <div style="color:#334155; font-size:8.5px; line-height:1.2;">${it.desc}</div>
                     </td>
                     ${scaleCells}
                 </tr>
@@ -2313,7 +2365,18 @@ async function exportCodeReportPDF(code) {
         jsPDF: { unit: "in", format: "a4", orientation: "portrait" }
     };
 
-    html2pdf().set(opt).from(tempContainer.firstElementChild).save().then(() => {
+    html2pdf().set(opt).from(tempContainer.firstElementChild).toPdf().get("pdf").then((pdf) => {
+        const totalPages = pdf.internal.getNumberOfPages();
+        const pageWidth = pdf.internal.pageSize.getWidth();
+        const pageHeight = pdf.internal.pageSize.getHeight();
+        for (let i = 1; i <= totalPages; i++) {
+            pdf.setPage(i);
+            pdf.setFontSize(8);
+            pdf.setTextColor(100, 116, 139);
+            pdf.text("DOKUMEN BERSIFAT RAHASIA", pageWidth / 2, pageHeight - 0.18, { align: "center" });
+            pdf.text(`Halaman ${i} / ${totalPages}`, pageWidth - 0.4, pageHeight - 0.18, { align: "right" });
+        }
+    }).save().then(() => {
         wrapper.removeChild(tempContainer);
     });
 }
@@ -2532,7 +2595,7 @@ document.getElementById("btn-enable-cam").addEventListener("click", async () => 
     }
 });
 
-function captureCandidateSnapshot(label) {
+function captureCandidateSnapshot(label, isMultiFace = false) {
     try {
         const video = document.getElementById("webcam");
         if (!video || video.readyState < 2) return;
@@ -2542,14 +2605,26 @@ function captureCandidateSnapshot(label) {
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
         const imgData = canvas.toDataURL("image/jpeg", 0.55);
-        candidateCaptures.push({
-            label: label,
-            time: new Date().toLocaleTimeString("id-ID"),
-            img: imgData
-        });
+        const regularCount = candidateCaptures.filter(c => !c.isMultiFace).length;
 
-        if (candidateCaptures.length > 5) {
-            candidateCaptures.splice(1, 1);
+        if (isMultiFace) {
+            candidateCaptures.push({
+                label: label,
+                time: new Date().toLocaleTimeString("id-ID"),
+                img: imgData,
+                isMultiFace: true
+            });
+        } else {
+            candidateCaptures.push({
+                label: label,
+                time: new Date().toLocaleTimeString("id-ID"),
+                img: imgData,
+                isMultiFace: false
+            });
+            if (regularCount >= 6) {
+                const dropIdx = candidateCaptures.findIndex((c, idx) => idx > 0 && !c.isMultiFace);
+                if (dropIdx !== -1) candidateCaptures.splice(dropIdx, 1);
+            }
         }
     } catch (e) {
         console.warn("Gagal capture kamera:", e);
@@ -2588,6 +2663,26 @@ function startCameraMonitoring() {
         } else {
             darkFrameCount = 0;
             document.getElementById("warning-text").innerText = "";
+        }
+
+        // Deteksi 2 wajah atau lebih (FaceDetector API jika didukung browser)
+        if ("FaceDetector" in window) {
+            try {
+                if (!window._bssFaceDetector) {
+                    window._bssFaceDetector = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 5 });
+                }
+                const nowMs = Date.now();
+                if (!window._lastMultiFaceShotAt || (nowMs - window._lastMultiFaceShotAt > 15000)) {
+                    window._bssFaceDetector.detect(canvas).then(faces => {
+                        if (faces && faces.length >= 2) {
+                            window._lastMultiFaceShotAt = Date.now();
+                            document.getElementById("warning-text").innerText = `⚠️ Terdeteksi ${faces.length} wajah!`;
+                            addTestLog(`Peringatan kamera: Terdeteksi ${faces.length} wajah dalam 1 frame`);
+                            captureCandidateSnapshot(`Multi-Wajah (${faces.length})`, true);
+                        }
+                    }).catch(() => {});
+                }
+            } catch (e) {}
         }
     }, 1000);
 }

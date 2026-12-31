@@ -111,12 +111,14 @@
                     </div>
                 </div>
 
+                <hr class="section-divider">
+
                 <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
-                    <button type="button" id="mode-single-btn" class="dash-tab active" onclick="switchGenerateMode('single', this)">1 Kode (Single)</button>
+                    <button type="button" id="mode-single-btn" class="dash-tab" onclick="switchGenerateMode('single', this)">1 Kode (Single)</button>
                     <button type="button" id="mode-room-btn" class="dash-tab" onclick="switchGenerateMode('room', this)">🏢 Buat Room / Batch</button>
                 </div>
 
-                <div class="generate-row">
+                <div id="single-code-controls" class="generate-row hidden">
                     <input type="text" id="target-candidate-name" placeholder="Nama Kandidat (Opsional, misal: Luna)">
                     <input type="text" id="target-position" placeholder="Posisi Dilamar (misal: TL CRO)">
                     <input type="datetime-local" id="target-expired-at" title="Batas Tanggal & Jam Expired Kode">

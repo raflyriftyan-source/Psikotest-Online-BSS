@@ -1127,3 +1127,23 @@ select:focus {
         padding: 14px;
     }
 }
+
+
+/* Optimization: divider above generate mode buttons + modal z-index layering */
+.section-divider {
+    border: none;
+    border-top: 1px solid #e2e8f0;
+    margin: 14px 0 14px;
+}
+
+#room-detail-modal {
+    z-index: 10000 !important;
+}
+
+#photo-modal {
+    z-index: 10050 !important;
+}
+
+#confirm-delete-modal {
+    z-index: 10060 !important;
+}
