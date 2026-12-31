@@ -12,7 +12,8 @@ function normalizeEmail(raw) {
 
 function isSuperAdminEmail(email) {
     const clean = normalizeEmail(email);
-    return clean === SUPER_ADMIN_EMAIL || clean === `${SUPER_ADMIN_EMAIL}
+    return clean === SUPER_ADMIN_EMAIL || clean === `${SUPER_ADMIN_EMAIL}.com`;
+}
 
 function getCandidateBaseUrl() {
     const cleanPath = window.location.pathname.replace(/\/hrd\.html$/i, "/index.html");
@@ -28,7 +29,6 @@ function isCodeOwner(item, currentHRD) {
         return ownerEmail === userEmail;
     }
     return (item.createdBy || "").trim().toLowerCase() === (currentHRD.name || "").trim().toLowerCase();
-}.com`;
 }
 
 // ==========================================
@@ -422,12 +422,17 @@ async function recordAccessLog(userName, userEmail, activityText) {
 }
 
 async function getTestCodes() {
+    const localRaw = JSON.parse(localStorage.getItem(DB_KEYS.TEST_CODES));
+    const localCodes = Array.isArray(localRaw) ? localRaw : [];
     const cloudData = await cloudGet("test_codes");
-    if (cloudData && Array.isArray(cloudData)) {
+    if (Array.isArray(cloudData)) {
+        if (cloudData.length === 0 && localCodes.length > 0) {
+            return localCodes;
+        }
         localStorage.setItem(DB_KEYS.TEST_CODES, JSON.stringify(cloudData));
         return cloudData;
     }
-    return JSON.parse(localStorage.getItem(DB_KEYS.TEST_CODES)) || [];
+    return localCodes;
 }
 
 async function saveTestCodes(codes) {
@@ -646,21 +651,32 @@ window.addEventListener("DOMContentLoaded", async () => {
         document.getElementById("start-screen")?.classList.remove("hidden");
     }
 
+    let isSyncTickRunning = false;
     setInterval(async () => {
-        await heartbeatPresence();
-        const dashVisible = !document.getElementById("hrd-dashboard-screen").classList.contains("hidden");
-        const codesVisible = !document.getElementById("dash-tab-codes").classList.contains("hidden");
-        const rtVisible = !document.getElementById("dash-tab-realtime").classList.contains("hidden");
-        if (dashVisible && codesVisible) {
-            await renderCodeHistory();
+        if (isSyncTickRunning) return;
+        isSyncTickRunning = true;
+        try {
+            await heartbeatPresence();
+            const dashScreen = document.getElementById("hrd-dashboard-screen");
+            if (!dashScreen || dashScreen.classList.contains("hidden")) return;
+
+            const codesVisible = !document.getElementById("dash-tab-codes")?.classList.contains("hidden");
+            const rtVisible = !document.getElementById("dash-tab-realtime")?.classList.contains("hidden");
+            const roomModalOpen = !document.getElementById("room-detail-modal")?.classList.contains("hidden");
+
+            if (codesVisible && !roomModalOpen) {
+                await renderCodeHistory();
+            }
+            if (rtVisible) {
+                await renderChatMessages();
+                await renderPendingApprovals();
+                await renderRegisteredAccounts();
+                await renderLoginHistory();
+            }
+        } finally {
+            isSyncTickRunning = false;
         }
-        if (dashVisible && rtVisible) {
-            await renderChatMessages();
-            await renderPendingApprovals();
-            await renderRegisteredAccounts();
-            await renderLoginHistory();
-        }
-    }, 5000);
+    }, 8000);
 });
 
 function hideAllScreens() {
@@ -1671,9 +1687,12 @@ async function downloadMergedRoomPDF(roomId) {
     });
 }
 
+let isRenderingHistory = false;
 async function renderCodeHistory() {
     const tbody = document.getElementById("history-table-body");
-    if (!tbody) return;
+    if (!tbody || isRenderingHistory) return;
+    isRenderingHistory = true;
+    try {
 
     const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
     const viewerIsSuper = Boolean(currentHRD && isSuperAdminEmail(currentHRD.email));
@@ -1844,6 +1863,9 @@ async function renderCodeHistory() {
     }).join("");
 
     tbody.innerHTML = roomRowsHtml + singleRowsHtml;
+    } finally {
+        isRenderingHistory = false;
+    }
 }
 
 // ==========================================
