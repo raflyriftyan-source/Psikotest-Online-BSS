@@ -153,6 +153,7 @@ input[type="email"],
 input[type="password"],
 input[type="date"],
 input[type="datetime-local"],
+input[type="number"],
 select {
     width: 100%;
     padding: 10px 13px;
@@ -885,5 +886,124 @@ select:focus {
     .filter-controls input[type="date"],
     .filter-controls input[type="datetime-local"] {
         width: 100%;
+    }
+}
+
+
+/* Room / Batch & Quota Styles */
+.quota-summary-box {
+    background: #fff7ed;
+    border: 1px solid #fed7aa;
+    border-radius: 10px;
+    padding: 10px 14px;
+    text-align: right;
+}
+
+.quota-main {
+    font-size: 14px;
+    color: #9a3412;
+}
+
+.room-batch-row {
+    display: grid;
+    grid-template-columns: 1.5fr 140px auto;
+    gap: 12px;
+    margin-top: 12px;
+    align-items: center;
+}
+
+.room-result-box {
+    margin-top: 18px;
+    background: #fff7ed;
+    border: 1px solid #fed7aa;
+    padding: 16px 20px;
+    border-radius: 10px;
+}
+
+.room-codes-grid {
+    margin-top: 12px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 8px;
+    font-size: 12px;
+}
+
+.room-code-item {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 7px 10px;
+    word-break: break-all;
+}
+
+.quota-admin-box {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 20px;
+}
+
+.quota-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin: 16px 0;
+}
+
+.quota-stat-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.quota-stat-card strong {
+    font-size: 20px;
+    color: #0f172a;
+}
+
+.quota-adjust-row {
+    display: grid;
+    grid-template-columns: 180px auto auto;
+    gap: 10px;
+    align-items: center;
+}
+
+.confirm-modal-box {
+    background: #ffffff;
+    border-radius: 12px;
+    max-width: 420px;
+    width: 100%;
+    padding: 24px;
+    text-align: center;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.28);
+}
+
+.confirm-modal-actions {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+}
+
+.confirm-modal-actions .btn {
+    width: 130px;
+}
+
+@media (max-width: 820px) {
+    .room-batch-row,
+    .quota-adjust-row {
+        grid-template-columns: 1fr;
+    }
+
+    .quota-stats-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .quota-summary-box {
+        width: 100%;
+        text-align: left;
     }
 }

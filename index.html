@@ -100,13 +100,33 @@
         <!-- TAB 1: GENERATE KODE & HASIL REAL-TIME -->
         <div id="dash-tab-codes" class="dash-content">
             <div class="card">
-                <h3>Buat Kode Undangan Psikotes Baru</h3>
-                <p class="muted">Nama HRD yang sedang login akan tercatat otomatis sebagai pembuat kode tes. Kosongkan tanggal/jam expired jika kode tanpa batas waktu.</p>
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; margin-bottom:8px;">
+                    <div>
+                        <h3 style="margin:0;">Buat Kode Undangan Psikotes Baru</h3>
+                        <p class="muted" style="margin:4px 0 0;">Nama HRD yang sedang login akan tercatat otomatis sebagai pembuat kode tes. Kosongkan tanggal/jam expired jika kode tanpa batas waktu.</p>
+                    </div>
+                    <div class="quota-summary-box" id="quota-summary-box">
+                        <div class="quota-main">Sisa Kuota Real-Time: <strong id="quota-remaining-display">0</strong></div>
+                        <small id="quota-breakdown-display" class="muted">Total: 0 • Terpakai Permanen: 0 • Aktif: 0</small>
+                    </div>
+                </div>
+
+                <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+                    <button type="button" id="mode-single-btn" class="dash-tab active" onclick="switchGenerateMode('single', this)">1 Kode (Single)</button>
+                    <button type="button" id="mode-room-btn" class="dash-tab" onclick="switchGenerateMode('room', this)">🏢 Buat Room / Batch (10 Tes)</button>
+                </div>
+
                 <div class="generate-row">
                     <input type="text" id="target-candidate-name" placeholder="Nama Kandidat (Opsional, misal: Luna)">
                     <input type="text" id="target-position" placeholder="Posisi Dilamar (misal: TL CRO)">
                     <input type="datetime-local" id="target-expired-at" title="Batas Tanggal & Jam Expired Kode">
                     <button type="button" class="btn primary" onclick="generateTestCode()">+ Generate Kode Tes</button>
+                </div>
+
+                <div id="room-batch-controls" class="room-batch-row hidden">
+                    <input type="text" id="room-batch-name" placeholder="Nama Room / Batch (misal: Batch Accounting Dec 2026)">
+                    <input type="number" id="room-slot-count" min="2" max="50" value="10" title="Jumlah Kode dalam 1 Room">
+                    <button type="button" class="btn pdf-btn" onclick="generateRoomBatchCodes()">🏢 Generate Room (10 Kode)</button>
                 </div>
 
                 <div id="generated-result-box" class="generated-box hidden">
@@ -118,6 +138,18 @@
                     </div>
                     <button type="button" class="btn primary" onclick="copyLatestInviteLink()">📋 Copy Link Undangan</button>
                 </div>
+
+                <div id="room-result-box" class="room-result-box hidden">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                        <div>
+                            <span class="badge" style="background:#ffedd5; color:#c2410c;">Room / Batch Aktif</span>
+                            <h3 id="latest-room-title" style="margin:6px 0 2px;">ROOM-0000</h3>
+                            <small id="latest-room-meta" class="muted"></small>
+                        </div>
+                        <button type="button" class="btn primary" style="width:auto;" onclick="copyLatestRoomLinks()">📋 Copy Semua Link Room</button>
+                    </div>
+                    <div id="latest-room-codes-list" class="room-codes-grid"></div>
+                </div>
             </div>
 
             <div class="card" style="margin-top: 20px;">
@@ -128,6 +160,9 @@
                     </div>
                     <div class="filter-controls">
                         <input type="text" id="search-results-input" placeholder="🔍 Cari nama, kode, posisi, Lolos/Tidak Lolos..." oninput="renderCodeHistory()">
+                        <select id="filter-room-select" onchange="renderCodeHistory()">
+                            <option value="ALL">Semua Room / Batch</option>
+                        </select>
                         <select id="filter-position-select" onchange="renderCodeHistory()">
                             <option value="ALL">Semua Posisi</option>
                         </select>
@@ -286,6 +321,43 @@
                         </div>
                     </div>
                 </div>
+
+                <hr style="margin:26px 0; border:none; border-top:1px solid #e2e8f0;">
+
+                <div class="quota-admin-box">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+                        <div>
+                            <h3 style="margin:0;">🎟️ Manajemen Kuota Psikotes (Khusus Super Admin)</h3>
+                            <p class="muted" style="margin:4px 0 0;">Tambah atau kurangi kuota secara real-time. Kode yang sudah <strong>completed</strong> hangus permanen (tidak bisa dihapus), sedangkan <strong>unused / expired / failed</strong> dapat dihapus dan mengembalikan kuota.</p>
+                        </div>
+                        <span class="status-pill status-ongoing" id="admin-quota-badge">Sisa Kuota: 0</span>
+                    </div>
+
+                    <div class="quota-stats-grid">
+                        <div class="quota-stat-card">
+                            <small class="muted">Total Kuota Dialokasikan</small>
+                            <strong id="quota-stat-total">0</strong>
+                        </div>
+                        <div class="quota-stat-card">
+                            <small class="muted">Terpakai Permanen (Completed)</small>
+                            <strong id="quota-stat-completed">0</strong>
+                        </div>
+                        <div class="quota-stat-card">
+                            <small class="muted">Kode Aktif / Belum Selesai</small>
+                            <strong id="quota-stat-active">0</strong>
+                        </div>
+                        <div class="quota-stat-card">
+                            <small class="muted">Sisa Kuota Tersedia</small>
+                            <strong id="quota-stat-remaining">0</strong>
+                        </div>
+                    </div>
+
+                    <div class="quota-adjust-row">
+                        <input type="number" id="quota-adjust-amount" min="1" max="1000" value="10" placeholder="Jumlah kuota">
+                        <button type="button" class="btn pdf-btn" onclick="adjustQuotaByAdmin('add')">+ Tambah Kuota</button>
+                        <button type="button" class="btn danger" onclick="adjustQuotaByAdmin('subtract')">- Kurangi Kuota</button>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -440,6 +512,19 @@
                 <button type="button" id="btn-prev-photo" class="btn secondary small" onclick="navigatePhotoModal(-1)">&larr; Sebelumnya</button>
                 <span id="modal-photo-counter" class="muted">1 / 1</span>
                 <button type="button" id="btn-next-photo" class="btn secondary small" onclick="navigatePhotoModal(1)">Berikutnya &rarr;</button>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- POP-UP KONFIRMASI HAPUS KODE (YA / TIDAK) -->
+    <div id="confirm-delete-modal" class="photo-modal hidden" onclick="closeDeleteConfirmModal(false)">
+        <div class="confirm-modal-box" onclick="event.stopPropagation()">
+            <h3 style="margin:0 0 8px; color:#0f172a;">Konfirmasi Hapus Kode</h3>
+            <p id="confirm-delete-message" style="margin:0 0 18px; color:#334155; font-size:14px;">apakah anda yakin ingin menghapus?</p>
+            <div class="confirm-modal-actions">
+                <button type="button" id="btn-confirm-delete-yes" class="btn danger" onclick="resolveDeleteConfirm(true)">Ya</button>
+                <button type="button" id="btn-confirm-delete-no" class="btn secondary" onclick="resolveDeleteConfirm(false)">Tidak</button>
             </div>
         </div>
     </div>

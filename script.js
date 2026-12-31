@@ -213,8 +213,112 @@ const DB_KEYS = {
     TEST_CODES: "psikotes_test_codes",
     BRANDING: "psikotes_branding",
     ACTIVE_PRESENCE: "psikotes_active_presence",
-    CHAT_MESSAGES: "psikotes_hrd_chat"
+    CHAT_MESSAGES: "psikotes_hrd_chat",
+    QUOTA_CONFIG: "psikotes_quota_config"
 };
+
+async function getQuotaConfig() {
+    const cloudQuota = await cloudGet("quota_config");
+    if (cloudQuota && typeof cloudQuota.totalQuota === "number") {
+        localStorage.setItem(DB_KEYS.QUOTA_CONFIG, JSON.stringify(cloudQuota));
+        return cloudQuota;
+    }
+    const localQuota = JSON.parse(localStorage.getItem(DB_KEYS.QUOTA_CONFIG));
+    if (localQuota && typeof localQuota.totalQuota === "number") {
+        return localQuota;
+    }
+    const defaultQuota = { totalQuota: 0, updatedAt: new Date().toLocaleString("id-ID"), updatedBy: "System" };
+    localStorage.setItem(DB_KEYS.QUOTA_CONFIG, JSON.stringify(defaultQuota));
+    return defaultQuota;
+}
+
+async function saveQuotaConfig(quotaObj) {
+    localStorage.setItem(DB_KEYS.QUOTA_CONFIG, JSON.stringify(quotaObj));
+    await cloudSet("quota_config", quotaObj);
+}
+
+function computeQuotaMetrics(quotaConfig, codes) {
+    const totalQuota = Math.max(0, Number(quotaConfig?.totalQuota || 0));
+    const list = Array.isArray(codes) ? codes : [];
+    const completedCount = list.filter(c => c.status === "completed").length;
+    const activeNonCompletedCount = list.filter(c => {
+        if (c.status === "completed") return false;
+        const eff = (c.status === "unused" && isCodeExpired(c)) ? "expired" : c.status;
+        return eff === "unused" || eff === "ongoing" || eff === "failed" || eff === "expired";
+    }).length;
+    const remainingQuota = Math.max(0, totalQuota - completedCount - activeNonCompletedCount);
+    return { totalQuota, completedCount, activeNonCompletedCount, remainingQuota };
+}
+
+async function refreshQuotaUI(existingCodes = null) {
+    const quotaCfg = await getQuotaConfig();
+    const codes = Array.isArray(existingCodes) ? existingCodes : await getTestCodes();
+    const m = computeQuotaMetrics(quotaCfg, codes);
+
+    const remEl = document.getElementById("quota-remaining-display");
+    const brkEl = document.getElementById("quota-breakdown-display");
+    if (remEl) remEl.innerText = m.remainingQuota;
+    if (brkEl) brkEl.innerText = `Total: ${m.totalQuota} • Terpakai Permanen: ${m.completedCount} • Aktif/Pending: ${m.activeNonCompletedCount}`;
+
+    const badgeEl = document.getElementById("admin-quota-badge");
+    if (badgeEl) badgeEl.innerText = `Sisa Kuota: ${m.remainingQuota}`;
+
+    const tEl = document.getElementById("quota-stat-total");
+    const cEl = document.getElementById("quota-stat-completed");
+    const aEl = document.getElementById("quota-stat-active");
+    const rEl = document.getElementById("quota-stat-remaining");
+    if (tEl) tEl.innerText = m.totalQuota;
+    if (cEl) cEl.innerText = m.completedCount;
+    if (aEl) aEl.innerText = m.activeNonCompletedCount;
+    if (rEl) rEl.innerText = m.remainingQuota;
+}
+
+async function adjustQuotaByAdmin(action) {
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    if (!currentHRD || !isSuperAdminEmail(currentHRD.email)) {
+        alert("Hanya Super Admin yang dapat menambah atau mengurangi kuota psikotes!");
+        return;
+    }
+
+    const amount = parseInt(document.getElementById("quota-adjust-amount")?.value || "0", 10);
+    if (Number.isNaN(amount) || amount <= 0) {
+        alert("Masukkan jumlah kuota minimal 1.");
+        return;
+    }
+
+    const codes = await getTestCodes();
+    const quotaCfg = await getQuotaConfig();
+    const m = computeQuotaMetrics(quotaCfg, codes);
+
+    let nextTotal = m.totalQuota;
+    if (action === "add") {
+        nextTotal = m.totalQuota + amount;
+    } else {
+        const minAllowedTotal = m.completedCount + m.activeNonCompletedCount;
+        nextTotal = m.totalQuota - amount;
+        if (nextTotal < minAllowedTotal) {
+            alert(`Tidak bisa mengurangi kuota di bawah jumlah kode yang sudah berjalan/selesai (${minAllowedTotal}).`);
+            return;
+        }
+    }
+
+    const updated = {
+        totalQuota: nextTotal,
+        updatedAt: new Date().toLocaleString("id-ID"),
+        updatedBy: currentHRD.name
+    };
+    await saveQuotaConfig(updated);
+    await recordAccessLog(
+        currentHRD.name,
+        currentHRD.email,
+        `${action === "add" ? "Tambah" : "Kurangi"} kuota psikotes ${amount} (Total: ${nextTotal})`
+    );
+
+    await refreshQuotaUI(codes);
+    alert(action === "add"
+        ? `✅ Berhasil menambah ${amount} kuota. Total kuota kini ${nextTotal}.`
+        : `✅ Berhasil mengurangi ${amount} kuota. Total kuota kini ${nextTotal}.`);
+}
 
 async function cloudGet(path) {
     if (!FIREBASE_DB_URL) return null;
@@ -931,13 +1035,22 @@ function toISODateFromIDLocale(dateStr) {
 }
 
 function populateFilterDropdowns(codes) {
+    const roomSelect = document.getElementById("filter-room-select");
     const posSelect = document.getElementById("filter-position-select");
     const recSelect = document.getElementById("filter-recruiter-select");
+    const currentRoom = roomSelect ? roomSelect.value : "ALL";
     const currentPos = posSelect.value;
     const currentRec = recSelect.value;
 
+    const rooms = [...new Set(codes.map(c => c.roomId).filter(Boolean))];
     const positions = [...new Set(codes.map(c => c.position).filter(Boolean))];
     const recruiters = [...new Set(codes.map(c => c.createdBy).filter(Boolean))];
+
+    if (roomSelect) {
+        roomSelect.innerHTML = `<option value="ALL">Semua Room / Batch</option>` +
+            rooms.map(rm => `<option value="${rm}">${rm}</option>`).join("");
+        roomSelect.value = rooms.includes(currentRoom) ? currentRoom : "ALL";
+    }
 
     posSelect.innerHTML = `<option value="ALL">Semua Posisi</option>` +
         positions.map(p => `<option value="${p}">${p}</option>`).join("");
@@ -950,6 +1063,9 @@ function populateFilterDropdowns(codes) {
 
 function resetFilters() {
     document.getElementById("search-results-input").value = "";
+    if (document.getElementById("filter-room-select")) {
+        document.getElementById("filter-room-select").value = "ALL";
+    }
     document.getElementById("filter-position-select").value = "ALL";
     document.getElementById("filter-recruiter-select").value = "ALL";
     document.getElementById("filter-date-input").value = "";
@@ -959,7 +1075,51 @@ function resetFilters() {
 // ==========================================
 // 7. GENERATOR KODE TES & TABEL REAL-TIME
 // ==========================================
+let latestRoomLinksText = "";
+let pendingDeleteResolver = null;
+
+function switchGenerateMode(mode, btnEl) {
+    const isRoom = mode === "room";
+    document.getElementById("mode-single-btn")?.classList.toggle("active", !isRoom);
+    document.getElementById("mode-room-btn")?.classList.toggle("active", isRoom);
+    document.getElementById("room-batch-controls")?.classList.toggle("hidden", !isRoom);
+    if (btnEl) {
+        document.querySelectorAll("#dash-tab-codes .dash-tab").forEach(b => b.classList.remove("active"));
+        btnEl.classList.add("active");
+    }
+}
+
+function askDeleteConfirmation(message = "apakah anda yakin ingin menghapus?") {
+    return new Promise((resolve) => {
+        pendingDeleteResolver = resolve;
+        const msgEl = document.getElementById("confirm-delete-message");
+        if (msgEl) msgEl.innerText = message;
+        document.getElementById("confirm-delete-modal")?.classList.remove("hidden");
+    });
+}
+
+function resolveDeleteConfirm(confirmed) {
+    document.getElementById("confirm-delete-modal")?.classList.add("hidden");
+    if (typeof pendingDeleteResolver === "function") {
+        const fn = pendingDeleteResolver;
+        pendingDeleteResolver = null;
+        fn(Boolean(confirmed));
+    }
+}
+
+function closeDeleteConfirmModal(confirmed = false) {
+    resolveDeleteConfirm(confirmed);
+}
+
 async function generateTestCode() {
+    const codes = await getTestCodes();
+    const quotaCfg = await getQuotaConfig();
+    const metrics = computeQuotaMetrics(quotaCfg, codes);
+    if (metrics.remainingQuota < 1) {
+        alert("❌ Kuota psikotes tidak mencukupi! Minta Super Admin menambah kuota di menu Kustomisasi Tampilan & Logo.");
+        return;
+    }
+
     const targetName = document.getElementById("target-candidate-name").value.trim() || "Kandidat Umum";
     const position = document.getElementById("target-position").value.trim() || "Staff / Umum";
     const expiresAtInput = document.getElementById("target-expired-at")?.value || "";
@@ -978,9 +1138,11 @@ async function generateTestCode() {
     const inviteLink = `${baseUrl}?code=${newCode}`;
     latestGeneratedLink = inviteLink;
 
-    const codes = await getTestCodes();
     codes.unshift({
         code: newCode,
+        roomId: "",
+        roomName: "",
+        roomSlot: "",
         targetName: targetName,
         position: position,
         createdBy: creatorName,
@@ -1029,6 +1191,101 @@ async function generateTestCode() {
     await renderCodeHistory();
 }
 
+async function generateRoomBatchCodes() {
+    const countRaw = parseInt(document.getElementById("room-slot-count")?.value || "10", 10);
+    const slotCount = Math.max(2, Math.min(50, Number.isNaN(countRaw) ? 10 : countRaw));
+
+    const codes = await getTestCodes();
+    const quotaCfg = await getQuotaConfig();
+    const metrics = computeQuotaMetrics(quotaCfg, codes);
+    if (metrics.remainingQuota < slotCount) {
+        alert(`❌ Sisa kuota (${metrics.remainingQuota}) tidak cukup untuk membuat room ${slotCount} kode! Minta Super Admin menambah kuota di menu Kustomisasi Tampilan & Logo.`);
+        return;
+    }
+
+    const roomName = (document.getElementById("room-batch-name")?.value || "").trim() || `Batch ${slotCount} Tes`;
+    const position = (document.getElementById("target-position")?.value || "").trim() || "Staff / Umum";
+    const expiresAtInput = document.getElementById("target-expired-at")?.value || "";
+    const expiresAtIso = expiresAtInput ? new Date(expiresAtInput).toISOString() : "";
+    const expiresAtLabel = formatExpiredLabel(expiresAtInput);
+
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    const creatorName = currentHRD ? currentHRD.name : "HRD";
+
+    const roomId = "ROOM-" + Math.random().toString(36).substring(2, 6).toUpperCase();
+    const nowText = new Date().toLocaleString("id-ID");
+    const isoDate = new Date().toISOString().split("T")[0];
+    const baseUrl = window.location.origin + window.location.pathname;
+
+    const createdItems = [];
+    for (let i = 1; i <= slotCount; i++) {
+        const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
+        const newCode = `PSI-${rand}`;
+        const inviteLink = `${baseUrl}?code=${newCode}`;
+
+        codes.unshift({
+            code: newCode,
+            roomId: roomId,
+            roomName: roomName,
+            roomSlot: `${i}/${slotCount}`,
+            targetName: `${roomName} #${i}`,
+            position: position,
+            createdBy: creatorName,
+            createdByEmail: currentHRD ? currentHRD.email : "-",
+            createdAt: nowText,
+            createdIsoDate: isoDate,
+            expiresAt: expiresAtIso,
+            expiresAtLabel: expiresAtLabel,
+            status: "unused",
+            selectionStatus: "Menunggu Hasil",
+            actualCandidateName: "",
+            biodata: {},
+            resultSummary: "-",
+            discDetail: "-",
+            discScores: { D: 0, I: 0, S: 0, C: 0 },
+            kostickDetail: "-",
+            kostickScores: { L: 0, O: 0, A: 0, S: 0 },
+            cfitScore: "-",
+            logicScore: "-",
+            mathScore: "-",
+            iqScore: null,
+            iqClass: "-",
+            subtestHistory: [],
+            testLogs: [],
+            captures: [],
+            notes: expiresAtIso ? `${roomId} • Batas: ${expiresAtLabel}` : `${roomId} • Belum dikerjakan`
+        });
+        createdItems.push({ code: newCode, link: inviteLink, slot: i });
+    }
+
+    await saveTestCodes(codes);
+    await recordAccessLog(creatorName, currentHRD ? currentHRD.email : "-", `Generate room ${roomId} (${slotCount} kode • ${position})`);
+
+    latestRoomLinksText = createdItems.map(x => `${x.slot}. ${x.code} -> ${x.link}`).join("\n");
+    const box = document.getElementById("room-result-box");
+    if (box) {
+        box.classList.remove("hidden");
+        document.getElementById("latest-room-title").innerText = `${roomId} — ${roomName}`;
+        document.getElementById("latest-room-meta").innerText =
+            `Total: ${slotCount} kode • Posisi: ${position} • ${expiresAtIso ? `Exp: ${expiresAtLabel}` : "Tanpa expired"}`;
+        document.getElementById("latest-room-codes-list").innerHTML = createdItems.map(x => `
+            <div class="room-code-item">
+                <strong>#${x.slot} ${x.code}</strong><br>
+                <span style="color:#475569;">${x.link}</span>
+            </div>
+        `).join("");
+    }
+
+    await renderCodeHistory();
+}
+
+function copyLatestRoomLinks() {
+    if (!latestRoomLinksText) return;
+    navigator.clipboard.writeText(latestRoomLinksText).then(() => {
+        alert("✅ Semua link room berhasil disalin!");
+    });
+}
+
 function copyLatestInviteLink() {
     if (!latestGeneratedLink) return;
     navigator.clipboard.writeText(latestGeneratedLink).then(() => {
@@ -1045,9 +1302,20 @@ function copySpecificLink(code) {
 }
 
 async function deleteCodeHistory(code) {
-    if (!confirm(`Hapus riwayat kode ${code}?`)) return;
-    const codes = (await getTestCodes()).filter(c => c.code !== code);
-    await saveTestCodes(codes);
+    const codes = await getTestCodes();
+    const target = codes.find(c => c.code === code);
+    if (!target) return;
+
+    if (target.status === "completed") {
+        alert("❌ Kode yang sudah selesai (completed) terpakai permanen dan tidak dapat dihapus.");
+        return;
+    }
+
+    const confirmed = await askDeleteConfirmation("apakah anda yakin ingin menghapus?");
+    if (!confirmed) return;
+
+    const updated = codes.filter(c => c.code !== code);
+    await saveTestCodes(updated);
     await renderCodeHistory();
 }
 
@@ -1068,7 +1336,10 @@ async function renderCodeHistory() {
         );
     }
 
+    await refreshQuotaUI(codes);
+
     const searchQuery = (document.getElementById("search-results-input")?.value || "").trim().toLowerCase();
+    const roomFilter = document.getElementById("filter-room-select")?.value || "ALL";
     const posFilter = document.getElementById("filter-position-select")?.value || "ALL";
     const recFilter = document.getElementById("filter-recruiter-select")?.value || "ALL";
     const dateFilter = document.getElementById("filter-date-input")?.value || "";
@@ -1076,6 +1347,7 @@ async function renderCodeHistory() {
     const filteredCodes = codes.filter(item => {
         const displayName = (item.actualCandidateName || item.targetName || "").toLowerCase();
         const codeText = (item.code || "").toLowerCase();
+        const roomText = (item.roomId || "").toLowerCase();
         const posText = (item.position || "").toLowerCase();
         const selObj = evaluateSelectionByIQ(item.iqScore, item.status === "failed");
         const selText = (item.selectionStatus || selObj.label).toLowerCase();
@@ -1083,16 +1355,18 @@ async function renderCodeHistory() {
         const matchesSearch = !searchQuery ||
             displayName.includes(searchQuery) ||
             codeText.includes(searchQuery) ||
+            roomText.includes(searchQuery) ||
             posText.includes(searchQuery) ||
             selText.includes(searchQuery);
 
+        const matchesRoom = roomFilter === "ALL" || item.roomId === roomFilter;
         const matchesPos = posFilter === "ALL" || item.position === posFilter;
         const matchesRec = recFilter === "ALL" || item.createdBy === recFilter;
 
         const itemIso = item.createdIsoDate || toISODateFromIDLocale(item.createdAt);
         const matchesDate = !dateFilter || itemIso === dateFilter;
 
-        return matchesSearch && matchesPos && matchesRec && matchesDate;
+        return matchesSearch && matchesRoom && matchesPos && matchesRec && matchesDate;
     });
 
     if (filteredCodes.length === 0) {
@@ -1126,10 +1400,15 @@ async function renderCodeHistory() {
 
         const canExportPdf = effectiveStatus === "completed" || effectiveStatus === "failed";
 
+        const roomBadge = item.roomId
+            ? `<br><span class="badge" style="background:#ffedd5; color:#c2410c; margin-top:3px;">${item.roomId} (${item.roomSlot || ""})</span>`
+            : "";
+        const canDelete = effectiveStatus !== "completed";
+
         return `
             <tr>
                 <td>
-                    <strong>${item.code}</strong><br>
+                    <strong>${item.code}</strong>${roomBadge}<br>
                     <small style="color:var(--primary-color); font-weight:600;">HRD: ${item.createdBy || "-"}</small><br>
                     <small class="muted">${item.createdAt}</small>
                     ${expInfo}
@@ -1144,7 +1423,9 @@ async function renderCodeHistory() {
                     <div class="action-btn-group">
                         ${effectiveStatus === "unused" ? `<button class="btn secondary small" onclick="copySpecificLink('${item.code}')">📋 Link</button>` : ""}
                         ${canExportPdf ? `<button class="btn pdf-btn small" onclick="exportCodeReportPDF('${item.code}')">📄 Simpan PDF</button>` : ""}
-                        <button class="btn danger small" onclick="deleteCodeHistory('${item.code}')">Hapus</button>
+                        ${canDelete
+                            ? `<button class="btn danger small" onclick="deleteCodeHistory('${item.code}')">Hapus</button>`
+                            : `<small class="muted" title="Kuota terpakai permanen">Terkunci</small>`}
                     </div>
                 </td>
             </tr>
@@ -1838,6 +2119,7 @@ let candidateName = "";
 let webcamStream = null;
 let isTestActive = false;
 let isDisqualified = false;
+let wasFullscreenActive = false;
 
 let currentSectionIdx = 0;
 let currentQuestionIdx = 0;
@@ -2033,12 +2315,15 @@ function activateAntiCheat() {
         }
     });
 
-    document.addEventListener("fullscreenchange", () => {
-        if (!document.fullscreenElement && isTestActive && !isDisqualified) {
+    const handleFullscreenExit = () => {
+        const fsElem = document.fullscreenElement || document.webkitFullscreenElement;
+        if (wasFullscreenActive && !fsElem && isTestActive && !isDisqualified) {
             addTestLog("Pelanggaran: Keluar dari mode Layar Penuh");
             triggerDisqualification("Keluar dari mode Layar Penuh (Fullscreen)!");
         }
-    });
+    };
+    document.addEventListener("fullscreenchange", handleFullscreenExit);
+    document.addEventListener("webkitfullscreenchange", handleFullscreenExit);
 
     document.addEventListener("contextmenu", e => {
         if (isTestActive) {
@@ -2133,7 +2418,7 @@ async function triggerDisqualification(reason) {
 // ==========================================
 // 12. ALUR UJIAN & PENILAIAN KANDIDAT
 // ==========================================
-document.getElementById("btn-start-test").addEventListener("click", () => {
+document.getElementById("btn-start-test").addEventListener("click", async () => {
     if (!activeTestCodeObj) {
         alert("Kode akses belum diverifikasi!");
         return;
@@ -2158,29 +2443,40 @@ document.getElementById("btn-start-test").addEventListener("click", () => {
     subtestHistory = [];
     testLogs = [];
     candidateCaptures = [];
+    wasFullscreenActive = false;
     addTestLog("Mulai mengerjakan psikotes");
 
-    document.documentElement.requestFullscreen().then(async () => {
-        document.getElementById("start-screen").classList.add("hidden");
-        document.getElementById("test-screen").classList.remove("hidden");
-        document.getElementById("proctor-box").classList.remove("hidden");
+    const rootEl = document.documentElement;
+    const reqFS = rootEl.requestFullscreen || rootEl.webkitRequestFullscreen || rootEl.msRequestFullscreen;
+    if (reqFS) {
+        try {
+            await reqFS.call(rootEl);
+            wasFullscreenActive = true;
+        } catch (err) {
+            wasFullscreenActive = false;
+            addTestLog("Catatan: Fullscreen tidak didukung/ditolak browser (iOS/Safari), tes dilanjutkan");
+        }
+    } else {
+        addTestLog("Catatan: Browser tidak mendukung Fullscreen API, tes dilanjutkan");
+    }
 
-        setTimeout(() => captureCandidateSnapshot("Mulai Tes"), 700);
+    document.getElementById("start-screen").classList.add("hidden");
+    document.getElementById("test-screen").classList.remove("hidden");
+    document.getElementById("proctor-box").classList.remove("hidden");
 
-        await updateCodeStatusInDB("ongoing", {
-            selectionStatus: "Sedang Dikerjakan",
-            resultSummary: "Sedang Dikerjakan...",
-            notes: `Dimulai pada ${new Date().toLocaleString("id-ID")}`
-        });
-        await recordAccessLog(candidateName, activeTestCodeObj.code, `Mulai tes (${activeTestCodeObj.position})`);
+    setTimeout(() => captureCandidateSnapshot("Mulai Tes"), 700);
 
-        isTestActive = true;
-        activateAntiCheat();
-        startCameraMonitoring();
-        loadSection(0);
-    }).catch(() => {
-        alert("Browser menolak mode Layar Penuh. Pastikan Anda mengizinkannya.");
+    await updateCodeStatusInDB("ongoing", {
+        selectionStatus: "Sedang Dikerjakan",
+        resultSummary: "Sedang Dikerjakan...",
+        notes: `Dimulai pada ${new Date().toLocaleString("id-ID")}${wasFullscreenActive ? "" : " (Non-Fullscreen)"}`
     });
+    await recordAccessLog(candidateName, activeTestCodeObj.code, `Mulai tes (${activeTestCodeObj.position})`);
+
+    isTestActive = true;
+    activateAntiCheat();
+    startCameraMonitoring();
+    loadSection(0);
 });
 
 function loadSection(secIdx) {
