@@ -286,6 +286,9 @@ async function adjustQuotaByAdmin(action) {
         return;
     }
 
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    const viewerIsSuper = Boolean(currentHRD && isSuperAdminEmail(currentHRD.email));
+
     const codes = await getTestCodes();
     const quotaCfg = await getQuotaConfig();
     const m = computeQuotaMetrics(quotaCfg, codes);
@@ -1302,6 +1305,12 @@ function copySpecificLink(code) {
 }
 
 async function deleteCodeHistory(code) {
+    const currentHRD = JSON.parse(localStorage.getItem(DB_KEYS.CURRENT_HRD));
+    if (!currentHRD || !isSuperAdminEmail(currentHRD.email)) {
+        alert("❌ Akses ditolak! Hanya Super Admin yang dapat menghapus hasil/riwayat tes.");
+        return;
+    }
+
     const codes = await getTestCodes();
     const target = codes.find(c => c.code === code);
     if (!target) return;
@@ -1423,9 +1432,11 @@ async function renderCodeHistory() {
                     <div class="action-btn-group">
                         ${effectiveStatus === "unused" ? `<button class="btn secondary small" onclick="copySpecificLink('${item.code}')">📋 Link</button>` : ""}
                         ${canExportPdf ? `<button class="btn pdf-btn small" onclick="exportCodeReportPDF('${item.code}')">📄 Simpan PDF</button>` : ""}
-                        ${canDelete
-                            ? `<button class="btn danger small" onclick="deleteCodeHistory('${item.code}')">Hapus</button>`
-                            : `<small class="muted" title="Kuota terpakai permanen">Terkunci</small>`}
+                        ${!canDelete
+                            ? `<small class="muted" title="Kuota terpakai permanen">Terkunci</small>`
+                            : (viewerIsSuper
+                                ? `<button class="btn danger small" onclick="deleteCodeHistory('${item.code}')">Hapus</button>`
+                                : `<small class="muted" title="Hanya Super Admin">Super Admin</small>`)}
                     </div>
                 </td>
             </tr>
