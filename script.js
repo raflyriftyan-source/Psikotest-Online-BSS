@@ -37,7 +37,7 @@ function isCodeOwner(item, currentHRD) {
 const testSections = [
     {
         id: "cfit",
-        badge: "Bagian 1/5: Kognitif Non-Verbal",
+        badge: "Bagian 1/6: Kognitif Non-Verbal",
         title: "Tes CFIT (Sistematika, Kritis, Fleksibilitas & Analisa Pola)",
         duration: 240,
         questions: [
@@ -65,7 +65,7 @@ const testSections = [
     },
     {
         id: "logic",
-        badge: "Bagian 2/5: Penalaran",
+        badge: "Bagian 2/6: Penalaran",
         title: "Tes Logika & Silogisme",
         duration: 180,
         questions: [
@@ -102,8 +102,17 @@ const testSections = [
         ]
     },
     {
+        id: "pauli",
+        badge: "Bagian 3/6: Kecepatan & Ketahanan",
+        title: "Tes Pauli (Tes Koran - Penjumlahan Angka)",
+        duration: 300,
+        cols: 13,
+        rows: 16,
+        questions: []
+    },
+    {
         id: "math",
-        badge: "Bagian 3/5: Ketelitian & Ketangkasan",
+        badge: "Bagian 4/6: Ketelitian & Ketangkasan",
         title: "Tes Matematika & Ketelitian Data",
         duration: 180,
         questions: [
@@ -131,7 +140,7 @@ const testSections = [
     },
     {
         id: "kostick",
-        badge: "Bagian 4/5: Gaya Kerja",
+        badge: "Bagian 5/6: Gaya Kerja",
         title: "Tes Kostick (Pilih Pernyataan yang PALING Sesuai dengan Anda)",
         duration: 180,
         questions: [
@@ -175,7 +184,7 @@ const testSections = [
     },
     {
         id: "disc",
-        badge: "Bagian 5/5: Kepribadian",
+        badge: "Bagian 6/6: Kepribadian",
         title: "Tes DISC (Pilih yang PALING menggambarkan diri Anda)",
         duration: 180,
         questions: [
@@ -1873,6 +1882,51 @@ async function renderCodeHistory() {
 // ==========================================
 let discChartInstance = null;
 let aspectsChartInstance = null;
+let pauliChartInstance = null;
+
+function buildPauliChartForPDF(record, primaryColor) {
+    const canvas = document.getElementById("chart-pauli-canvas");
+    if (!canvas) return;
+    if (pauliChartInstance) pauliChartInstance.destroy();
+    const pRes = record.pauliResult || {};
+    const stats = Array.isArray(pRes.colStats) && pRes.colStats.length > 0
+        ? pRes.colStats
+        : Array.from({ length: 13 }, (_, i) => ({ label: `K${i + 1}`, correct: 0 }));
+    const labels = stats.map(s => s.label);
+    const vals = stats.map(s => Number(s.correct || 0));
+    const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length) : 0;
+
+    pauliChartInstance = new Chart(canvas.getContext("2d"), {
+        type: "bar",
+        data: {
+            labels: labels,
+            datasets: [
+                {
+                    label: "Jawaban Benar per Kolom",
+                    data: vals,
+                    backgroundColor: primaryColor || "#0284c7",
+                    borderRadius: 4
+                },
+                {
+                    type: "line",
+                    label: `Rata-Rata Benar (${avg.toFixed(1)})`,
+                    data: vals.map(() => Number(avg.toFixed(1))),
+                    borderColor: "#334155",
+                    borderDash: [5, 5],
+                    fill: false,
+                    pointRadius: 2
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            plugins: { title: { display: true, text: "GRAFIK PERFORMA TES PAULI PER KOLOM" } },
+            scales: { y: { beginAtZero: true, ticks: { stepSize: 2 } } }
+        }
+    });
+}
 
 function buildChartsForPDF(record, primaryColor) {
     const dScores = record.discScores || { D: 0, I: 0, S: 0, C: 0 };
@@ -2177,10 +2231,51 @@ async function exportCodeReportPDF(code) {
     const psycho = buildPsychogramAssessment(record);
 
     buildChartsForPDF(record, branding.primaryColor);
+    buildPauliChartForPDF(record, branding.primaryColor);
     await new Promise(resolve => setTimeout(resolve, 250));
 
     const discImgUrl = document.getElementById("chart-disc-canvas").toDataURL("image/png", 1.0);
     const aspectsImgUrl = document.getElementById("chart-aspects-canvas").toDataURL("image/png", 1.0);
+    const pauliCanvasEl = document.getElementById("chart-pauli-canvas");
+    const pauliImgUrl = pauliCanvasEl ? pauliCanvasEl.toDataURL("image/png", 1.0) : "";
+
+    const pResPDF = record.pauliResult || null;
+    const pauliPdfSectionHtml = pResPDF ? `
+        <div style="page-break-before: always; padding-top: 4px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #334155; padding-bottom:6px; margin-bottom:10px;">
+                ${branding.logoDataUrl ? `<img src="${branding.logoDataUrl}" style="max-height:36px; max-width:95px; object-fit:contain;">` : `<strong style="font-size:12px;">${branding.companyName}</strong>`}
+                <span style="font-size:11px; font-weight:600; color:#475569;">${candidateDisplay} • ${bio.phone || "-"}</span>
+            </div>
+            <h3 style="font-size:14px; border-left:4px solid ${branding.primaryColor}; padding-left:8px; margin:0 0 10px;">Hasil Tes Pauli (Tes Koran) — Bagian 3/6</h3>
+            <table style="width:100%; border-collapse:collapse; margin-bottom:12px; font-size:11px;">
+                <tr>
+                    <td style="padding:6px 8px; background:#f8fafc; border:1px solid #cbd5e1; width:25%;"><strong>Total Sel Target</strong></td>
+                    <td style="padding:6px 8px; border:1px solid #cbd5e1; width:25%;">${pResPDF.totalTargets}</td>
+                    <td style="padding:6px 8px; background:#f8fafc; border:1px solid #cbd5e1; width:25%;"><strong>Total Jawaban</strong></td>
+                    <td style="padding:6px 8px; border:1px solid #cbd5e1; width:25%;">${pResPDF.totalAnswered}</td>
+                </tr>
+                <tr>
+                    <td style="padding:6px 8px; background:#f8fafc; border:1px solid #cbd5e1;"><strong>Jawaban Benar</strong></td>
+                    <td style="padding:6px 8px; border:1px solid #cbd5e1;">${pResPDF.correct}</td>
+                    <td style="padding:6px 8px; background:#f8fafc; border:1px solid #cbd5e1;"><strong>Jawaban Salah</strong></td>
+                    <td style="padding:6px 8px; border:1px solid #cbd5e1;">${pResPDF.wrong}</td>
+                </tr>
+                <tr>
+                    <td style="padding:6px 8px; background:#f8fafc; border:1px solid #cbd5e1;"><strong>Tidak Dijawab</strong></td>
+                    <td style="padding:6px 8px; border:1px solid #cbd5e1;">${pResPDF.unanswered}</td>
+                    <td style="padding:6px 8px; background:#f8fafc; border:1px solid #cbd5e1;"><strong>Waktu Digunakan</strong></td>
+                    <td style="padding:6px 8px; border:1px solid #cbd5e1;">${pResPDF.elapsedText} / ${pResPDF.timeLimitText || "05:00"}</td>
+                </tr>
+                <tr>
+                    <td style="padding:6px 8px; background:#f8fafc; border:1px solid #cbd5e1;"><strong>Skor Persen</strong></td>
+                    <td style="padding:6px 8px; border:1px solid #cbd5e1;"><strong>${pResPDF.scorePct}%</strong> (Akurasi: ${pResPDF.accuracyPct ?? 0}%)</td>
+                    <td style="padding:6px 8px; background:#f8fafc; border:1px solid #cbd5e1;"><strong>Predikat Hasil</strong></td>
+                    <td style="padding:6px 8px; border:1px solid #cbd5e1;"><strong>${pResPDF.predicate}</strong></td>
+                </tr>
+            </table>
+            ${pauliImgUrl ? `<div style="border:1px solid #cbd5e1; border-radius:6px; padding:8px; text-align:center; background:#fff;"><img src="${pauliImgUrl}" style="width:100%; height:220px; object-fit:contain;"></div>` : ""}
+        </div>
+    ` : "";
 
     const capturesHtml = (record.captures && record.captures.length > 0)
         ? record.captures.map(c => `
@@ -2223,7 +2318,7 @@ async function exportCodeReportPDF(code) {
                     ${branding.logoDataUrl ? `<img src="${branding.logoDataUrl}" style="max-height:44px; max-width:110px; object-fit:contain;">` : ""}
                     <div>
                         <h2 style="margin:0; color:#0f172a; font-size:17px;">${branding.companyName}</h2>
-                        <p style="margin:2px 0 0; font-size:10px; color:#64748b;">Laporan Hasil Pemeriksaan Psikologi (CFIT • Logika • Matematika • Kostick • DISC)</p>
+                        <p style="margin:2px 0 0; font-size:10px; color:#64748b;">Laporan Hasil Pemeriksaan Psikologi (CFIT • Logika • Pauli • Matematika • Kostick • DISC)</p>
                     </div>
                 </div>
                 <div style="text-align:right;">
@@ -2290,6 +2385,8 @@ async function exportCodeReportPDF(code) {
                     <img src="${aspectsImgUrl}" style="width:100%; height:175px; object-fit:contain;">
                 </div>
             </div>
+
+            ${pauliPdfSectionHtml}
 
             <!-- HALAMAN BARU: PSIKOGRAM HASIL PEMERIKSAAN PSIKOLOGI -->
             <div style="page-break-before: always; padding-top: 4px;">
@@ -2580,6 +2677,192 @@ let logicScore = 0;
 let mathScore = 0;
 let kostickScores = { L: 0, O: 0, A: 0, S: 0 };
 let discScores = { D: 0, I: 0, S: 0, C: 0 };
+
+// ==========================================
+// 11B. MODUL TES PAULI (TES KORAN)
+// ==========================================
+const PAULI_CONFIG = {
+    cols: 13,
+    rows: 16,
+    duration: 300
+};
+let pauliGridData = [];
+let pauliColStats = [];
+let pauliCurrentCol = 0;
+let pauliCurrentRow = 0;
+let pauliTotalAnswered = 0;
+let pauliCorrect = 0;
+let pauliWrong = 0;
+let pauliStartTimeMs = 0;
+let pauliElapsedSec = 0;
+let pauliFinalResult = null;
+let pauliKeyListenerBound = false;
+
+function formatMMSS(totalSec) {
+    const s = Math.max(0, Math.round(totalSec));
+    const mm = Math.floor(s / 60).toString().padStart(2, "0");
+    const ss = (s % 60).toString().padStart(2, "0");
+    return `${mm}:${ss}`;
+}
+
+function getPauliPredicate(scorePct) {
+    if (scorePct >= 85) return { label: "Sangat Baik (Skor ≥ 85%)", color: "#15803d" };
+    if (scorePct >= 70) return { label: "Baik (Skor 70–84%)", color: "#0369a1" };
+    if (scorePct >= 50) return { label: "Cukup (Skor 50–69%)", color: "#b45309" };
+    return { label: "Kurang (Skor < 50%)", color: "#64748b" };
+}
+
+function initPauliSession() {
+    pauliGridData = [];
+    pauliColStats = [];
+    for (let c = 0; c < PAULI_CONFIG.cols; c++) {
+        const col = [];
+        for (let r = 0; r < PAULI_CONFIG.rows; r++) {
+            col.push(Math.floor(Math.random() * 10));
+        }
+        pauliGridData.push(col);
+        pauliColStats.push({ label: `K${c + 1}`, answered: 0, correct: 0, wrong: 0 });
+    }
+    pauliCurrentCol = 0;
+    pauliCurrentRow = 0;
+    pauliTotalAnswered = 0;
+    pauliCorrect = 0;
+    pauliWrong = 0;
+    pauliStartTimeMs = Date.now();
+    pauliElapsedSec = 0;
+    pauliFinalResult = null;
+
+    if (!pauliKeyListenerBound) {
+        pauliKeyListenerBound = true;
+        document.addEventListener("keydown", handlePauliKeydown);
+    }
+}
+
+function handlePauliKeydown(e) {
+    const sec = testSections[currentSectionIdx];
+    if (!isTestActive || isDisqualified || !sec || sec.id !== "pauli") return;
+    if (e.key >= "0" && e.key <= "9") {
+        e.preventDefault();
+        submitPauliDigit(parseInt(e.key, 10));
+    }
+}
+
+function submitPauliDigit(digit) {
+    const sec = testSections[currentSectionIdx];
+    if (!isTestActive || isDisqualified || !sec || sec.id !== "pauli") return;
+
+    const totalTargets = PAULI_CONFIG.cols * (PAULI_CONFIG.rows - 1);
+    if (pauliCurrentCol >= PAULI_CONFIG.cols) return;
+
+    const topVal = pauliGridData[pauliCurrentCol][pauliCurrentRow];
+    const botVal = pauliGridData[pauliCurrentCol][pauliCurrentRow + 1];
+    const expected = (topVal + botVal) % 10;
+
+    pauliTotalAnswered++;
+    pauliColStats[pauliCurrentCol].answered++;
+    if (digit === expected) {
+        pauliCorrect++;
+        pauliColStats[pauliCurrentCol].correct++;
+    } else {
+        pauliWrong++;
+        pauliColStats[pauliCurrentCol].wrong++;
+    }
+
+    pauliCurrentRow++;
+    if (pauliCurrentRow >= PAULI_CONFIG.rows - 1) {
+        pauliCurrentCol++;
+        pauliCurrentRow = 0;
+    }
+
+    if (pauliTotalAnswered >= totalTargets || pauliCurrentCol >= PAULI_CONFIG.cols) {
+        finalizePauliResult();
+        clearInterval(timerInterval);
+        nextSectionOrFinish();
+        return;
+    }
+
+    renderPauliSection();
+}
+
+function finalizePauliResult() {
+    if (pauliFinalResult) return pauliFinalResult;
+    const totalTargets = PAULI_CONFIG.cols * (PAULI_CONFIG.rows - 1);
+    const unanswered = Math.max(0, totalTargets - pauliTotalAnswered);
+    const rawElapsed = pauliStartTimeMs ? Math.round((Date.now() - pauliStartTimeMs) / 1000) : 0;
+    pauliElapsedSec = Math.min(PAULI_CONFIG.duration, Math.max(0, rawElapsed));
+    const scorePct = totalTargets > 0 ? Math.round((pauliCorrect / totalTargets) * 100) : 0;
+    const accuracyPct = pauliTotalAnswered > 0 ? Math.round((pauliCorrect / pauliTotalAnswered) * 100) : 0;
+    const pred = getPauliPredicate(scorePct);
+
+    pauliFinalResult = {
+        totalTargets,
+        totalAnswered: pauliTotalAnswered,
+        correct: pauliCorrect,
+        wrong: pauliWrong,
+        unanswered,
+        scorePct,
+        accuracyPct,
+        elapsedSec: pauliElapsedSec,
+        elapsedText: formatMMSS(pauliElapsedSec),
+        timeLimitText: formatMMSS(PAULI_CONFIG.duration),
+        predicate: pred.label,
+        predicateColor: pred.color,
+        colStats: pauliColStats
+    };
+    return pauliFinalResult;
+}
+
+function renderPauliSection() {
+    const container = document.getElementById("question-container");
+    if (!container) return;
+
+    const totalTargets = PAULI_CONFIG.cols * (PAULI_CONFIG.rows - 1);
+    const progress = (pauliTotalAnswered / totalTargets) * 100;
+    document.getElementById("progress-fill").style.width = `${progress}%`;
+
+    const gridColsHtml = pauliGridData.map((col, cIdx) => {
+        const isActiveCol = cIdx === pauliCurrentCol;
+        const cellsHtml = col.map((num, rIdx) => {
+            let cls = "pauli-cell";
+            if (isActiveCol && rIdx === pauliCurrentRow) cls += " pauli-pair-top";
+            else if (isActiveCol && rIdx === pauliCurrentRow + 1) cls += " pauli-pair-bottom";
+            else if (cIdx < pauliCurrentCol || (isActiveCol && rIdx < pauliCurrentRow)) cls += " pauli-done";
+            return `<div class="${cls}">${num}</div>`;
+        }).join("");
+
+        return `<div class="pauli-col ${isActiveCol ? "active-col" : ""}"><div class="pauli-col-header">K${cIdx + 1}</div>${cellsHtml}</div>`;
+    }).join("");
+
+    const numpadButtons = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(n => {
+        const extraCls = n === 0 ? "pauli-key-zero" : "";
+        return `<button type="button" class="pauli-key ${extraCls}" onclick="submitPauliDigit(${n})">${n}</button>`;
+    }).join("");
+
+    container.innerHTML = `
+        <div class="pauli-wrapper">
+            <div class="pauli-instruction">
+                Jumlahkan <strong>dua angka yang disorot</strong> dari atas ke bawah, lalu tekan <strong>digit terakhirnya saja</strong> (contoh: <code>8 + 7 = 15</code> → tekan <code>5</code>). Bisa menggunakan keyboard angka atau tombol numpad di bawah.
+            </div>
+            <div class="pauli-status-bar">
+                <span>Kolom: <strong>${Math.min(pauliCurrentCol + 1, PAULI_CONFIG.cols)}/${PAULI_CONFIG.cols}</strong></span>
+                <span>Terjawab: <strong>${pauliTotalAnswered}/${totalTargets}</strong></span>
+                <span>Benar: <strong style="color:#15803d;">${pauliCorrect}</strong> • Salah: <strong style="color:#dc2626;">${pauliWrong}</strong></span>
+            </div>
+            <div class="pauli-grid-scroll">
+                <div class="pauli-grid">${gridColsHtml}</div>
+            </div>
+            <div class="pauli-numpad-wrap">
+                <div class="pauli-numpad">${numpadButtons}</div>
+            </div>
+        </div>
+    `;
+
+    const btnNext = document.getElementById("btn-next");
+    if (btnNext) {
+        btnNext.innerText = "Selesaikan Tes Pauli & Lanjut →";
+    }
+}
+
 
 function addTestLog(eventText) {
     testLogs.push({
@@ -2969,9 +3252,13 @@ function loadSection(secIdx) {
     sectionStartTime = new Date();
     const section = testSections[secIdx];
 
-    if (secIdx === 1) captureCandidateSnapshot("Tes Logika");
-    if (secIdx === 3) captureCandidateSnapshot("Tes Kostick");
-    if (secIdx === 4) captureCandidateSnapshot("Tes DISC");
+    if (section.id === "pauli") {
+        initPauliSession();
+        captureCandidateSnapshot("Tes Pauli");
+    }
+    if (section.id === "logic") captureCandidateSnapshot("Tes Logika");
+    if (section.id === "kostick") captureCandidateSnapshot("Tes Kostick");
+    if (section.id === "disc") captureCandidateSnapshot("Tes DISC");
 
     document.getElementById("section-badge").innerText = section.badge;
     document.getElementById("section-title").innerText = section.title;
@@ -3003,6 +3290,10 @@ function updateTimerDisplay() {
 
 function renderQuestion() {
     const section = testSections[currentSectionIdx];
+    if (section && section.id === "pauli") {
+        renderPauliSection();
+        return;
+    }
     const qObj = section.questions[currentQuestionIdx];
     const container = document.getElementById("question-container");
 
@@ -3038,6 +3329,13 @@ function renderQuestion() {
 }
 
 document.getElementById("btn-next").addEventListener("click", () => {
+    const curSec = testSections[currentSectionIdx];
+    if (curSec && curSec.id === "pauli") {
+        finalizePauliResult();
+        clearInterval(timerInterval);
+        nextSectionOrFinish();
+        return;
+    }
     const selected = document.querySelector('input[name="answer"]:checked');
     if (!selected) {
         alert("Pilih salah satu jawaban terlebih dahulu!");
@@ -3071,6 +3369,10 @@ document.getElementById("btn-next").addEventListener("click", () => {
 });
 
 function nextSectionOrFinish() {
+    const curSec = testSections[currentSectionIdx];
+    if (curSec && curSec.id === "pauli") {
+        finalizePauliResult();
+    }
     if (currentSectionIdx < testSections.length - 1) {
         loadSection(currentSectionIdx + 1);
     } else {
@@ -3121,12 +3423,17 @@ async function finishTest() {
     const iqClass = getIQClassification(estimatedIQ);
     const selectionObj = evaluateSelectionByIQ(estimatedIQ, false);
 
-    const cfitText = `${cfitScore}/${testSections[0].questions.length}`;
-    const logicText = `${logicScore}/${testSections[1].questions.length}`;
-    const mathText = `${mathScore}/${testSections[2].questions.length}`;
+    const cfitSec = testSections.find(s => s.id === "cfit");
+    const logicSec = testSections.find(s => s.id === "logic");
+    const mathSec = testSections.find(s => s.id === "math");
+    const cfitText = `${cfitScore}/${cfitSec ? cfitSec.questions.length : 4}`;
+    const logicText = `${logicScore}/${logicSec ? logicSec.questions.length : 4}`;
+    const mathText = `${mathScore}/${mathSec ? mathSec.questions.length : 4}`;
     const codeStr = activeTestCodeObj ? activeTestCodeObj.code : "-";
 
-    const summaryForHRD = `IQ: ${estimatedIQ} | Kostick: ${dominantKostick} | DISC: ${dominantDisc}`;
+    const pRes = pauliFinalResult || finalizePauliResult();
+
+    const summaryForHRD = `IQ: ${estimatedIQ} | Pauli: ${pRes.scorePct}% | Kostick: ${dominantKostick} | DISC: ${dominantDisc}`;
     await updateCodeStatusInDB("completed", {
         selectionStatus: selectionObj.label,
         resultSummary: summaryForHRD,
@@ -3137,11 +3444,12 @@ async function finishTest() {
         cfitScore: cfitText,
         logicScore: logicText,
         mathScore: mathText,
+        pauliResult: pRes,
         iqScore: estimatedIQ,
         iqClass: iqClass,
         notes: `Selesai pada ${new Date().toLocaleString("id-ID")}`
     });
-    await recordAccessLog(candidateName, codeStr, `Selesai tes (IQ: ${estimatedIQ})`);
+    await recordAccessLog(candidateName, codeStr, `Selesai tes (IQ: ${estimatedIQ}, Pauli: ${pRes.scorePct}%)`);
 
     document.getElementById("res-name").innerText = candidateName;
     document.getElementById("res-code").innerText = codeStr;
@@ -3152,6 +3460,20 @@ async function finishTest() {
     document.getElementById("res-kostick").innerText = dominantKostick;
     document.getElementById("res-kostick-desc").innerText = kostickDescriptions[dominantKostick];
     document.getElementById("res-logic-math").innerText = `Log ${logicText} • Mat ${mathText}`;
+
+    // Isi ringkasan khusus Tes Pauli di bawah 4 kartu utama kandidat
+    const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.innerText = val; };
+    setTxt("res-pauli-answered", pRes.totalAnswered);
+    setTxt("res-pauli-time", pRes.elapsedText);
+    setTxt("res-pauli-correct", pRes.correct);
+    setTxt("res-pauli-wrong", pRes.wrong);
+    setTxt("res-pauli-unanswered", pRes.unanswered);
+    setTxt("res-pauli-percent", `${pRes.scorePct}%`);
+    const predEl = document.getElementById("res-pauli-predicate");
+    if (predEl) {
+        predEl.innerText = pRes.predicate;
+        predEl.style.color = pRes.predicateColor;
+    }
 }
 
 // ==========================================

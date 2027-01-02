@@ -301,7 +301,7 @@
                         </div>
                         <div class="form-group">
                             <label>Pesan Sambutan Kandidat</label>
-                            <input type="text" id="custom-welcome-msg" placeholder="Modul: CFIT • Logika • Matematika • Kostick • DISC">
+                            <input type="text" id="custom-welcome-msg" placeholder="Modul: CFIT • Logika • Pauli • Matematika • Kostick • DISC">
                         </div>
                         <div class="form-group">
                             <label>Warna Tema Utama (Tombol & Header)</label>
@@ -325,7 +325,7 @@
                         <div class="preview-card-box" id="preview-box-border">
                             <img id="preview-custom-logo" src="" class="company-logo hidden" alt="Preview Logo">
                             <h3 id="preview-custom-title">Psikotes Online</h3>
-                            <p id="preview-custom-desc" class="muted">Modul: CFIT • Logika • Matematika • Kostick • DISC</p>
+                            <p id="preview-custom-desc" class="muted">Modul: CFIT • Logika • Pauli • Matematika • Kostick • DISC</p>
                             <button type="button" class="btn primary" id="preview-custom-btn" style="pointer-events:none;">Contoh Tombol Utama</button>
                         </div>
                     </div>
@@ -376,7 +376,7 @@
         <div class="brand-header">
             <img id="candidate-logo" src="" alt="Logo Perusahaan" class="company-logo hidden">
             <h1 id="candidate-portal-title">Psikotes Online & Asesmen Potensi</h1>
-            <p id="candidate-welcome-msg" class="subtitle">Modul: CFIT • Logika • Matematika • Kostick • DISC</p>
+            <p id="candidate-welcome-msg" class="subtitle">Modul: CFIT • Logika • Pauli • Matematika • Kostick • DISC</p>
         </div>
 
         <div id="code-verification-box" class="code-gate-box">
@@ -434,7 +434,7 @@
     <div id="test-screen" class="container hidden">
         <div class="test-header">
             <div>
-                <span id="section-badge" class="badge">Bagian 1/5</span>
+                <span id="section-badge" class="badge">Bagian 1/6</span>
                 <h2 id="section-title">Judul Tes</h2>
             </div>
             <div class="timer-box">
@@ -495,6 +495,48 @@
             </div>
         </div>
 
+
+        <!-- RINGKASAN KHUSUS TES PAULI (DITAMBAHKAN DI BAWAH 4 KARTU UTAMA) -->
+        <div id="pauli-candidate-summary" class="pauli-result-section">
+            <h3 class="pauli-result-heading">Hasil Tes Pauli (Tes Koran)</h3>
+            <div class="pauli-kpi-grid">
+                <div class="pauli-kpi-card">
+                    <div class="pauli-kpi-icon" style="color:#2563eb;">🏅</div>
+                    <div class="pauli-kpi-label">Total Jawaban</div>
+                    <div class="pauli-kpi-value" id="res-pauli-answered">0</div>
+                </div>
+                <div class="pauli-kpi-card">
+                    <div class="pauli-kpi-icon" style="color:#d97706;">⏱️</div>
+                    <div class="pauli-kpi-label">Waktu Mengerjakan</div>
+                    <div class="pauli-kpi-value" id="res-pauli-time">00:00</div>
+                </div>
+                <div class="pauli-kpi-card">
+                    <div class="pauli-kpi-icon" style="color:#16a34a;">✔️</div>
+                    <div class="pauli-kpi-label">Jawaban Benar</div>
+                    <div class="pauli-kpi-value" id="res-pauli-correct">0</div>
+                </div>
+                <div class="pauli-kpi-card">
+                    <div class="pauli-kpi-icon" style="color:#dc2626;">✖️</div>
+                    <div class="pauli-kpi-label">Jawaban Salah</div>
+                    <div class="pauli-kpi-value" id="res-pauli-wrong">0</div>
+                </div>
+                <div class="pauli-kpi-card">
+                    <div class="pauli-kpi-icon" style="color:#64748b;">—</div>
+                    <div class="pauli-kpi-label">Tidak Dijawab</div>
+                    <div class="pauli-kpi-value" id="res-pauli-unanswered">195</div>
+                </div>
+                <div class="pauli-kpi-card">
+                    <div class="pauli-kpi-icon" style="color:#7c3aed;">⚡</div>
+                    <div class="pauli-kpi-label">Skor Persen</div>
+                    <div class="pauli-kpi-value" id="res-pauli-percent">0%</div>
+                </div>
+            </div>
+            <div class="pauli-predicate-card">
+                <div class="pauli-predicate-label">Predikat Hasil</div>
+                <div class="pauli-predicate-value" id="res-pauli-predicate">Kurang (Skor &lt; 50%)</div>
+            </div>
+        </div>
+
         <button type="button" onclick="window.location.href = window.location.pathname" class="btn primary">Selesai & Keluar</button>
     </div>
 
@@ -503,6 +545,9 @@
         <div id="pdf-charts-temp" style="width:720px; background:#fff; padding:10px; display:flex; gap:14px;">
             <div style="flex:1; height:230px;"><canvas id="chart-disc-canvas"></canvas></div>
             <div style="flex:1; height:230px;"><canvas id="chart-aspects-canvas"></canvas></div>
+        </div>
+        <div id="pdf-pauli-chart-temp" style="width:700px; height:240px; background:#fff; padding:10px;">
+            <canvas id="chart-pauli-canvas"></canvas>
         </div>
     </div>
 
