@@ -105,7 +105,7 @@ const testSections = [
         id: "pauli",
         badge: "Bagian 3/6: Kecepatan & Ketahanan",
         title: "Tes Pauli (Tes Koran - Penjumlahan Angka)",
-        duration: 300,
+        duration: 299,
         cols: 13,
         rows: 16,
         questions: []
@@ -1884,6 +1884,108 @@ let discChartInstance = null;
 let aspectsChartInstance = null;
 let pauliChartInstance = null;
 
+function buildPauliCriteriaAnalysis(pRes) {
+    const totalTargets = Number(pRes?.totalTargets || 195);
+    const totalAnswered = Number(pRes?.totalAnswered || 0);
+    const correct = Number(pRes?.correct || 0);
+    const wrong = Number(pRes?.wrong || 0);
+    const prodPct = totalTargets > 0 ? (totalAnswered / totalTargets) * 100 : 0;
+    const accPct = totalAnswered > 0 ? Math.round((correct / totalAnswered) * 100) : 0;
+
+    // 1. Kecepatan (Produktivitas)
+    let speedLabel = "Rendah";
+    if (prodPct >= 70) speedLabel = "Tinggi";
+    else if (prodPct >= 50) speedLabel = "Cukup";
+    else if (prodPct >= 30) speedLabel = "Sedang";
+
+    // 2. Ketelitian (Akurasi)
+    let accLabel = "Perlu Perhatian";
+    if (accPct >= 90) accLabel = "Sangat Teliti";
+    else if (accPct >= 80) accLabel = "Teliti";
+    else if (accPct >= 65) accLabel = "Cukup Teliti";
+
+    // 3. Konsentrasi & Daya Tahan (perbandingan paruh awal vs paruh akhir kolom)
+    const stats = Array.isArray(pRes?.colStats) ? pRes.colStats : [];
+    const mid = Math.floor(stats.length / 2) || 1;
+    const firstHalf = stats.slice(0, mid).map(s => Number(s.correct || 0));
+    const secondHalf = stats.slice(mid).map(s => Number(s.correct || 0));
+    const avgFirst = firstHalf.length ? firstHalf.reduce((a, b) => a + b, 0) / firstHalf.length : 0;
+    const avgSecond = secondHalf.length ? secondHalf.reduce((a, b) => a + b, 0) / secondHalf.length : 0;
+    const diff = avgSecond - avgFirst;
+
+    let enduranceLabel = "Cukup baik";
+    let trendText = "Sedikit Meningkat/Stabil";
+    let patternLabel = "Sangat Stabil";
+    if (totalAnswered === 0) {
+        enduranceLabel = "Belum Terukur";
+        trendText = "Tidak ada data";
+        patternLabel = "Kosong";
+    } else if (diff < -2) {
+        enduranceLabel = "Kurang optimal";
+        trendText = "Menurun Signifikan";
+        patternLabel = "Menurun Signifikan";
+    } else if (diff < -0.5) {
+        enduranceLabel = "Kurang optimal";
+        trendText = "Menurun Signifikan/Sedikit Menurun";
+        patternLabel = "Sedikit Menurun";
+    } else if (diff > 1.0) {
+        enduranceLabel = "Sangat Baik";
+        trendText = "Meningkat Signifikan";
+        patternLabel = "Meningkat";
+    }
+
+    // 4. Stabilitas Emosi (berdasarkan standar deviasi / rentang antar kolom)
+    const vals = stats.map(s => Number(s.correct || 0));
+    const mean = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+    const variance = vals.length ? vals.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / vals.length : 0;
+    const stdDev = Math.sqrt(variance);
+    let emotionLabel = "Sangat stabil";
+    if (stdDev > 3.5) emotionLabel = "Perlu perhatian";
+    else if (stdDev > 1.8) emotionLabel = "Cukup stabil";
+
+    // 5. Kemampuan Adaptasi (kombinasi kecepatan & akurasi)
+    let adaptLabel = "Perlu Pengembangan";
+    if (prodPct >= 70 && accPct >= 85) adaptLabel = "Sangat Tinggi (Cepat dan Akurat)";
+    else if (prodPct >= 50 && accPct >= 75) adaptLabel = "Tinggi";
+    else if (prodPct >= 35 || accPct >= 70) adaptLabel = "Cukup seimbang";
+
+    const items = [
+        {
+            title: "Kecepatan (Produktivitas):",
+            body: `${speedLabel}. Anda mengisi <strong>${totalAnswered}</strong> dari ${totalTargets} sel yang tersedia (${prodPct.toFixed(1)}%). Ini mencerminkan kemampuan Anda dalam mengejar target waktu.`
+        },
+        {
+            title: "Ketelitian (Akurasi):",
+            body: `${accLabel}. Tingkat keakuratan Anda <strong>${accPct}%</strong> (total salah: ${wrong}), menunjukkan perhatian yang baik terhadap detail.`
+        },
+        {
+            title: "Konsentrasi & Daya Tahan:",
+            body: `${enduranceLabel} (${trendText}). Pola kerja Anda <strong>${patternLabel}</strong>. Hal ini menunjukkan kemampuan untuk mempertahankan fokus dan energi dalam jangka waktu lama.`
+        },
+        {
+            title: "Stabilitas Emosi:",
+            body: `${emotionLabel}. Konsistensi hasil mencerminkan kemampuan Anda mengelola tekanan tanpa mengganggu kinerja.`
+        },
+        {
+            title: "Kemampuan Adaptasi:",
+            body: `${adaptLabel}. Penilaian ini didasarkan pada seberapa baik Anda menyeimbangkan tuntutan kecepatan dan ketelitian di bawah tekanan waktu.`
+        }
+    ];
+
+    return `
+        <div style="margin-top:14px; border:1px solid #e2e8f0; border-radius:8px; padding:12px 14px; background:#ffffff;">
+            <div style="font-size:13px; font-weight:700; color:#0284c7; margin-bottom:10px;">
+                🧠 Analisis Kriteria Psikotes:
+            </div>
+            ${items.map(it => `
+                <div style="border-left:3.5px solid #0284c7; padding:3px 0 3px 10px; margin-bottom:9px; font-size:10.5px; line-height:1.45; color:#1e293b;">
+                    <strong>${it.title}</strong> ${it.body}
+                </div>
+            `).join("")}
+        </div>
+    `;
+}
+
 function buildPauliChartForPDF(record, primaryColor) {
     const canvas = document.getElementById("chart-pauli-canvas");
     if (!canvas) return;
@@ -1897,24 +1999,32 @@ function buildPauliChartForPDF(record, primaryColor) {
     const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length) : 0;
 
     pauliChartInstance = new Chart(canvas.getContext("2d"), {
-        type: "bar",
+        type: "line",
         data: {
             labels: labels,
             datasets: [
                 {
+                    type: "line",
                     label: "Jawaban Benar per Kolom",
                     data: vals,
-                    backgroundColor: primaryColor || "#0284c7",
-                    borderRadius: 4
+                    borderColor: "#0f172a",
+                    backgroundColor: "rgba(186, 230, 253, 0.55)",
+                    borderWidth: 2.5,
+                    tension: 0.35,
+                    fill: true,
+                    pointRadius: 4,
+                    pointBackgroundColor: "#0f172a",
+                    pointBorderColor: "#0f172a"
                 },
                 {
                     type: "line",
                     label: `Rata-Rata Benar (${avg.toFixed(1)})`,
                     data: vals.map(() => Number(avg.toFixed(1))),
                     borderColor: "#334155",
-                    borderDash: [5, 5],
+                    borderWidth: 1.6,
+                    borderDash: [4, 4],
                     fill: false,
-                    pointRadius: 2
+                    pointRadius: 0
                 }
             ]
         },
@@ -1922,8 +2032,28 @@ function buildPauliChartForPDF(record, primaryColor) {
             responsive: true,
             maintainAspectRatio: false,
             animation: false,
-            plugins: { title: { display: true, text: "GRAFIK PERFORMA TES PAULI PER KOLOM" } },
-            scales: { y: { beginAtZero: true, ticks: { stepSize: 2 } } }
+            plugins: {
+                title: { display: true, text: "GRAFIK PERFORMA TES PAULI PER KOLOM" },
+                legend: {
+                    labels: {
+                        usePointStyle: true,
+                        boxWidth: 14
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    title: { display: true, text: "Kolom" },
+                    grid: { color: "#e2e8f0" }
+                },
+                y: {
+                    beginAtZero: true,
+                    suggestedMax: 16,
+                    ticks: { stepSize: 2 },
+                    title: { display: true, text: "Jumlah Benar" },
+                    grid: { color: "#e2e8f0" }
+                }
+            }
         }
     });
 }
@@ -2274,6 +2404,7 @@ async function exportCodeReportPDF(code) {
                 </tr>
             </table>
             ${pauliImgUrl ? `<div style="border:1px solid #cbd5e1; border-radius:6px; padding:8px; text-align:center; background:#fff;"><img src="${pauliImgUrl}" style="width:100%; height:220px; object-fit:contain;"></div>` : ""}
+            ${buildPauliCriteriaAnalysis(pResPDF)}
         </div>
     ` : "";
 
@@ -2684,7 +2815,8 @@ let discScores = { D: 0, I: 0, S: 0, C: 0 };
 const PAULI_CONFIG = {
     cols: 13,
     rows: 16,
-    duration: 300
+    duration: 299,
+    colDuration: 23
 };
 let pauliGridData = [];
 let pauliColStats = [];
@@ -2697,6 +2829,56 @@ let pauliStartTimeMs = 0;
 let pauliElapsedSec = 0;
 let pauliFinalResult = null;
 let pauliKeyListenerBound = false;
+let pauliColTimeRemaining = 0;
+let pauliColTimerInterval = null;
+let pauliHasStarted = false;
+
+function stopPauliColTimer() {
+    if (pauliColTimerInterval) {
+        clearInterval(pauliColTimerInterval);
+        pauliColTimerInterval = null;
+    }
+}
+
+function updatePauliColTimerDisplay() {
+    const el = document.getElementById("pauli-col-timer");
+    if (el) {
+        el.innerText = formatMMSS(pauliColTimeRemaining);
+        el.style.color = pauliColTimeRemaining <= 5 ? "#dc2626" : "#c2410c";
+    }
+}
+
+function advancePauliColumnOrFinish() {
+    if (pauliCurrentCol < PAULI_CONFIG.cols - 1) {
+        pauliCurrentCol++;
+        pauliCurrentRow = 0;
+        startPauliColTimer();
+        renderPauliSection();
+    } else {
+        stopPauliColTimer();
+        finalizePauliResult();
+        clearInterval(timerInterval);
+        nextSectionOrFinish();
+    }
+}
+
+function startPauliColTimer() {
+    stopPauliColTimer();
+    pauliColTimeRemaining = PAULI_CONFIG.colDuration;
+    updatePauliColTimerDisplay();
+    pauliColTimerInterval = setInterval(() => {
+        const sec = testSections[currentSectionIdx];
+        if (!isTestActive || isDisqualified || !sec || sec.id !== "pauli") {
+            stopPauliColTimer();
+            return;
+        }
+        pauliColTimeRemaining--;
+        updatePauliColTimerDisplay();
+        if (pauliColTimeRemaining <= 0) {
+            advancePauliColumnOrFinish();
+        }
+    }, 1000);
+}
 
 function formatMMSS(totalSec) {
     const s = Math.max(0, Math.round(totalSec));
@@ -2736,11 +2918,12 @@ function initPauliSession() {
         pauliKeyListenerBound = true;
         document.addEventListener("keydown", handlePauliKeydown);
     }
+    startPauliColTimer();
 }
 
 function handlePauliKeydown(e) {
     const sec = testSections[currentSectionIdx];
-    if (!isTestActive || isDisqualified || !sec || sec.id !== "pauli") return;
+    if (!isTestActive || isDisqualified || !sec || sec.id !== "pauli" || !pauliHasStarted) return;
     if (e.key >= "0" && e.key <= "9") {
         e.preventDefault();
         submitPauliDigit(parseInt(e.key, 10));
@@ -2749,7 +2932,7 @@ function handlePauliKeydown(e) {
 
 function submitPauliDigit(digit) {
     const sec = testSections[currentSectionIdx];
-    if (!isTestActive || isDisqualified || !sec || sec.id !== "pauli") return;
+    if (!isTestActive || isDisqualified || !sec || sec.id !== "pauli" || !pauliHasStarted) return;
 
     const totalTargets = PAULI_CONFIG.cols * (PAULI_CONFIG.rows - 1);
     if (pauliCurrentCol >= PAULI_CONFIG.cols) return;
@@ -2770,11 +2953,12 @@ function submitPauliDigit(digit) {
 
     pauliCurrentRow++;
     if (pauliCurrentRow >= PAULI_CONFIG.rows - 1) {
-        pauliCurrentCol++;
-        pauliCurrentRow = 0;
+        advancePauliColumnOrFinish();
+        return;
     }
 
     if (pauliTotalAnswered >= totalTargets || pauliCurrentCol >= PAULI_CONFIG.cols) {
+        stopPauliColTimer();
         finalizePauliResult();
         clearInterval(timerInterval);
         nextSectionOrFinish();
@@ -2785,6 +2969,7 @@ function submitPauliDigit(digit) {
 }
 
 function finalizePauliResult() {
+    stopPauliColTimer();
     if (pauliFinalResult) return pauliFinalResult;
     const totalTargets = PAULI_CONFIG.cols * (PAULI_CONFIG.rows - 1);
     const unanswered = Math.max(0, totalTargets - pauliTotalAnswered);
@@ -2812,7 +2997,61 @@ function finalizePauliResult() {
     return pauliFinalResult;
 }
 
+function renderPauliInstructionScreen() {
+    const container = document.getElementById("question-container");
+    if (!container) return;
+
+    const btnNext = document.getElementById("btn-next");
+    if (btnNext) btnNext.classList.add("hidden");
+
+    const progressEl = document.getElementById("progress-fill");
+    if (progressEl) progressEl.style.width = "0%";
+
+    const timerEl = document.getElementById("timer");
+    if (timerEl) timerEl.innerText = formatMMSS(PAULI_CONFIG.duration);
+
+    const targetsPerCol = PAULI_CONFIG.rows - 1;
+    container.innerHTML = `
+        <div class="pauli-intro-card">
+            <p class="pauli-intro-summary">
+                Tes akan berjalan selama <strong>${formatMMSS(PAULI_CONFIG.duration)}</strong> dengan <strong>${PAULI_CONFIG.cols} kolom</strong>.<br>
+                (Kolom/Jawab: ${targetsPerCol} sel, Waktu/kolom: <strong>${PAULI_CONFIG.colDuration} detik</strong>)
+            </p>
+            <hr class="pauli-intro-divider">
+            <h3 class="pauli-intro-title">Petunjuk Pengerjaan:</h3>
+            <ul class="pauli-intro-list">
+                <li><span class="pauli-intro-icon">☑️</span><span>Tes akan berjalan di dalam area halaman ini.</span></li>
+                <li><span class="pauli-intro-icon">⛶</span><span>Gunakan mode <strong>Fullscreen</strong> (layar penuh) untuk pengalaman terbaik.</span></li>
+                <li><span class="pauli-intro-icon">⌨️</span><span>Gunakan <strong>keyboard</strong> (di PC) atau <strong>numpad</strong> (di ponsel) untuk menjawab.</span></li>
+                <li><span class="pauli-intro-icon">➕</span><span>Jawablah hasil penjumlahan 2 angka (hanya digit terakhir). Contoh: <strong>2+5=7</strong>, <strong>5+9=4</strong>.</span></li>
+                <li><span class="pauli-intro-icon">⇅</span><span>Anda akan bekerja dari <strong>Atas ke Bawah</strong> di setiap kolom.</span></li>
+                <li><span class="pauli-intro-icon">⏱️</span><span>Setiap kolom memiliki batas waktu <strong>${PAULI_CONFIG.colDuration} detik</strong> sebelum pindah otomatis ke kolom selanjutnya.</span></li>
+            </ul>
+            <div class="pauli-intro-timer">${formatMMSS(PAULI_CONFIG.duration)}</div>
+            <button type="button" class="pauli-start-btn" onclick="startPauliTestFromInstructions()">▶ Mulai Tes Pauli</button>
+        </div>
+    `;
+}
+
+function startPauliTestFromInstructions() {
+    if (!isTestActive || isDisqualified) return;
+    pauliHasStarted = true;
+    sectionStartTime = new Date();
+
+    const btnNext = document.getElementById("btn-next");
+    if (btnNext) btnNext.classList.remove("hidden");
+
+    initPauliSession();
+    captureCandidateSnapshot("Tes Pauli");
+    startTimer(PAULI_CONFIG.duration);
+    renderPauliSection();
+}
+
 function renderPauliSection() {
+    if (!pauliHasStarted) {
+        renderPauliInstructionScreen();
+        return;
+    }
     const container = document.getElementById("question-container");
     if (!container) return;
 
@@ -2845,6 +3084,7 @@ function renderPauliSection() {
             </div>
             <div class="pauli-status-bar">
                 <span>Kolom: <strong>${Math.min(pauliCurrentCol + 1, PAULI_CONFIG.cols)}/${PAULI_CONFIG.cols}</strong></span>
+                <span>Waktu Kolom: <strong id="pauli-col-timer" style="color:${pauliColTimeRemaining <= 5 ? '#dc2626' : '#c2410c'};">${formatMMSS(pauliColTimeRemaining)}</strong></span>
                 <span>Terjawab: <strong>${pauliTotalAnswered}/${totalTargets}</strong></span>
                 <span>Benar: <strong style="color:#15803d;">${pauliCorrect}</strong> • Salah: <strong style="color:#dc2626;">${pauliWrong}</strong></span>
             </div>
@@ -3252,10 +3492,18 @@ function loadSection(secIdx) {
     sectionStartTime = new Date();
     const section = testSections[secIdx];
 
+    const btnNextEl = document.getElementById("btn-next");
     if (section.id === "pauli") {
-        initPauliSession();
-        captureCandidateSnapshot("Tes Pauli");
+        pauliHasStarted = false;
+        stopPauliColTimer();
+        clearInterval(timerInterval);
+        document.getElementById("section-badge").innerText = section.badge;
+        document.getElementById("section-title").innerText = section.title;
+        if (btnNextEl) btnNextEl.classList.add("hidden");
+        renderPauliInstructionScreen();
+        return;
     }
+    if (btnNextEl) btnNextEl.classList.remove("hidden");
     if (section.id === "logic") captureCandidateSnapshot("Tes Logika");
     if (section.id === "kostick") captureCandidateSnapshot("Tes Kostick");
     if (section.id === "disc") captureCandidateSnapshot("Tes DISC");

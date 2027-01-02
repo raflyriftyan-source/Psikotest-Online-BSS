@@ -1350,3 +1350,86 @@ select:focus {
     font-weight: 800;
     color: #64748b;
 }
+
+
+/* Halaman Petunjuk Pengerjaan Tes Pauli */
+.pauli-intro-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 26px 22px;
+    text-align: center;
+    max-width: 560px;
+    margin: 8px auto;
+}
+
+.pauli-intro-summary {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.55;
+    color: #475569;
+}
+
+.pauli-intro-divider {
+    border: none;
+    border-top: 1px solid #e2e8f0;
+    margin: 20px 0;
+}
+
+.pauli-intro-title {
+    margin: 0 0 16px;
+    font-size: 20px;
+    color: #0f172a;
+}
+
+.pauli-intro-list {
+    list-style: none;
+    padding: 0;
+    margin: 0 auto 22px;
+    text-align: left;
+    max-width: 480px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    font-size: 14px;
+    color: #334155;
+}
+
+.pauli-intro-list li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    line-height: 1.45;
+}
+
+.pauli-intro-icon {
+    color: #0284c7;
+    font-size: 16px;
+    line-height: 1.3;
+    flex-shrink: 0;
+}
+
+.pauli-intro-timer {
+    font-size: 40px;
+    font-weight: 800;
+    color: #dc2626;
+    letter-spacing: 1px;
+    margin: 10px 0 18px;
+}
+
+.pauli-start-btn {
+    background: #0284c7;
+    color: #ffffff;
+    border: none;
+    border-radius: 8px;
+    padding: 13px 28px;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(2, 132, 199, 0.25);
+    transition: 0.15s;
+}
+
+.pauli-start-btn:hover {
+    background: #0369a1;
+}
